@@ -1,0 +1,72 @@
+mod clipboard;
+mod context_menu;
+mod fileops;
+mod icons;
+mod keys;
+
+use std::os::windows::ffi::OsStrExt;
+use std::os::windows::fs::MetadataExt;
+use std::path::Path;
+use std::sync::atomic::{AtomicIsize, Ordering};
+
+use eframe::egui;
+use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+
+use windows::Win32::Foundation::HWND;
+use windows::Win32::Storage::FileSystem::FILE_ATTRIBUTE_HIDDEN;
+use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize};
+use windows::Win32::UI::Shell::ShellExecuteW;
+use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+use windows::core::{PCWSTR, w};
+
+pub use clipboard::{clipboard_clear, clipboard_get, clipboard_sequence, clipboard_set};
+pub use context_menu::ContextMenu;
+pub use fileops::{delete, rename, transfer};
+pub use icons::file_icon;
+pub use keys::take_paste_request;
+
+static MAIN_WINDOW: AtomicIsize = AtomicIsize::new(0);
+
+/// 主視窗建立後呼叫一次。
+pub fn init(frame: &impl HasWindowHandle, ctx: &egui::Context) {
+    if let Ok(RawWindowHandle::Win32(handle)) = frame.window_handle().map(|h| h.as_raw()) {
+        MAIN_WINDOW.store(handle.hwnd.get(), Ordering::Relaxed);
+        keys::install(main_window(), ctx.clone());
+    }
+}
+
+fn main_window() -> HWND {
+    match MAIN_WINDOW.load(Ordering::Relaxed) {
+        0 => clipboard::NO_WINDOW,
+        handle => HWND(handle as *mut _),
+    }
+}
+
+/// 轉成以 NUL 結尾的 UTF-16。
+fn wide(path: &Path) -> Vec<u16> {
+    path.as_os_str().encode_wide().chain(Some(0)).collect()
+}
+
+pub fn is_hidden(_name: &str, meta: &std::fs::Metadata) -> bool {
+    meta.file_attributes() & FILE_ATTRIBUTE_HIDDEN.0 != 0
+}
+
+/// 用系統預設程式開啟。啟動外部程式可能耗時，放到背景執行緒。
+pub fn open(path: &Path) {
+    let file = wide(path);
+    let dir = path.parent().map(wide);
+    std::thread::spawn(move || unsafe {
+        let com = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        ShellExecuteW(
+            None,
+            w!("open"),
+            PCWSTR(file.as_ptr()),
+            PCWSTR::null(),
+            dir.as_ref().map_or(PCWSTR::null(), |d| PCWSTR(d.as_ptr())),
+            SW_SHOWNORMAL,
+        );
+        if com.is_ok() {
+            CoUninitialize();
+        }
+    });
+}

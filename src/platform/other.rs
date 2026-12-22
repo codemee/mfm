@@ -1,0 +1,72 @@
+//! 尚未實作原生整合的平台（macOS 預定於後續階段加入）。
+
+use std::path::Path;
+
+use super::MenuTarget;
+
+pub fn is_hidden(name: &str, _meta: &std::fs::Metadata) -> bool {
+    name.starts_with('.')
+}
+
+pub struct ContextMenu;
+
+impl ContextMenu {
+    pub fn new() -> Self {
+        Self
+    }
+
+    pub fn show(&self, _target: MenuTarget, _extended: bool, _done: Box<dyn FnOnce(bool) + Send>) {}
+}
+
+pub fn open(path: &Path) {
+    let program = if cfg!(target_os = "macos") {
+        "open"
+    } else {
+        "xdg-open"
+    };
+    let _ = std::process::Command::new(program).arg(path).spawn();
+}
+
+pub fn file_icon(_path: &Path, _is_dir: bool) -> Option<(usize, usize, Vec<u8>)> {
+    None
+}
+
+type Done = Box<dyn FnOnce() + Send>;
+
+pub fn init<T>(_frame: &T, _ctx: &eframe::egui::Context) {}
+
+pub fn take_paste_request() -> bool {
+    false
+}
+
+pub fn clipboard_set(_paths: &[std::path::PathBuf], _cut: bool) -> bool {
+    false
+}
+
+pub fn clipboard_get() -> Option<(Vec<std::path::PathBuf>, bool)> {
+    None
+}
+
+pub fn clipboard_clear() {}
+
+pub fn clipboard_sequence() -> u32 {
+    0
+}
+
+pub fn delete(_paths: Vec<std::path::PathBuf>, _permanent: bool, done: Done) {
+    done();
+}
+
+pub fn transfer(
+    _paths: Vec<std::path::PathBuf>,
+    _folder: std::path::PathBuf,
+    _moving: bool,
+    done: Done,
+) {
+    done();
+}
+
+pub fn rename(path: std::path::PathBuf, name: String, done: Done) {
+    let _ = std::fs::rename(&path, path.with_file_name(name));
+    done();
+}

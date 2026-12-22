@@ -1,0 +1,85 @@
+//! 版面與視窗大小的保存與還原。
+//!
+//! 用 RON 而不是 JSON：`DockState` 裡尚未繪製的節點矩形含有無限大，JSON 無法往返。
+
+use std::path::PathBuf;
+
+use egui_dock::DockState;
+use serde::{Deserialize, Serialize};
+
+use crate::tab::Tab;
+
+#[derive(Serialize, Deserialize)]
+pub struct Config {
+    pub window_size: [f32; 2],
+    pub show_hidden: bool,
+    pub dock: Option<DockState<Tab>>,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            window_size: [1100.0, 700.0],
+            show_hidden: false,
+            dock: None,
+        }
+    }
+}
+
+fn file_path() -> Option<PathBuf> {
+    let dirs = directories::ProjectDirs::from("", "", "mfm")?;
+    Some(dirs.config_dir().join("layout.ron"))
+}
+
+impl Config {
+    pub fn load() -> Self {
+        file_path()
+            .and_then(|p| std::fs::read_to_string(p).ok())
+            .and_then(|s| ron::from_str(&s).ok())
+            .unwrap_or_default()
+    }
+
+    /// 序列化後的內容；呼叫端用來判斷是否真的有變動。
+    pub fn serialize(&self) -> Option<String> {
+        ron::to_string(self).ok()
+    }
+
+    /// 先寫暫存檔再改名，避免寫到一半中斷時毀掉原本的設定。
+    pub fn write(text: &str) {
+        let Some(path) = file_path() else { return };
+        let Some(dir) = path.parent() else { return };
+        let tmp = path.with_extension("tmp");
+        if std::fs::create_dir_all(dir).is_ok() && std::fs::write(&tmp, text).is_ok() {
+            let _ = std::fs::rename(&tmp, &path);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn layout_round_trip() {
+        let mut dock = DockState::new(vec![Tab::new(PathBuf::from(r"C:\a"))]);
+        dock.main_surface_mut().split_right(
+            egui_dock::NodeIndex::root(),
+            0.5,
+            vec![Tab::new(PathBuf::from(r"C:\中文"))],
+        );
+        let config = Config {
+            dock: Some(dock),
+            ..Default::default()
+        };
+        let text = config.serialize().unwrap();
+        let back: Config = ron::from_str(&text).unwrap();
+        let paths: Vec<_> = back
+            .dock
+            .unwrap()
+            .iter_all_tabs()
+            .map(|(_, t)| t.path.clone())
+            .collect();
+        assert_eq!(paths.len(), 2);
+        assert!(paths.contains(&PathBuf::from(r"C:\中文")));
+    }
+}

@@ -1,0 +1,631 @@
+//! 主程式：窗格版面（`egui_dock`）、快捷鍵與動作處理。
+
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::Ordering;
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::time::{Duration, Instant};
+
+use eframe::egui::{self, Key, Modifiers, Ui};
+use egui_dock::{DockArea, DockState, NodeIndex, NodePath, TabViewer};
+
+use crate::config::Config;
+use crate::layout;
+use crate::platform::{self, ContextMenu, MenuTarget};
+use crate::tab::Tab;
+use crate::theme;
+use crate::views::{self, Action, Icons};
+
+const AUTOSAVE_INTERVAL: Duration = Duration::from_secs(5);
+const STATUS_HEIGHT: f32 = 20.0;
+
+fn home_dir() -> PathBuf {
+    directories::UserDirs::new()
+        .map(|d| d.home_dir().to_path_buf())
+        .unwrap_or_else(|| PathBuf::from("."))
+}
+
+/// 版面調整指令：在 `DockArea` 繪製中無法改版面，先排入佇列。
+enum LayoutCommand {
+    Add(NodePath),
+    Duplicate(NodePath, PathBuf),
+    SplitRight(NodePath, PathBuf),
+    SplitDown(NodePath, PathBuf),
+    ToggleZoom(NodePath),
+}
+
+struct Viewer<'a> {
+    show_hidden: bool,
+    cut: &'a HashSet<PathBuf>,
+    zoomed: bool,
+    /// 這一幀被雙擊的頁籤。
+    double_clicked: Option<u64>,
+    icons: &'a mut Icons,
+    actions: &'a mut Vec<Action>,
+    layout: Vec<LayoutCommand>,
+}
+
+impl TabViewer for Viewer<'_> {
+    type Tab = Tab;
+
+    fn id(&mut self, tab: &mut Tab) -> egui::Id {
+        egui::Id::unique(("tab", tab.id))
+    }
+
+    fn title(&mut self, tab: &mut Tab) -> egui::WidgetText {
+        tab.title().into()
+    }
+
+    fn ui(&mut self, ui: &mut Ui, tab: &mut Tab) {
+        tab.poll(ui.ctx());
+        views::pathbar::show(ui, tab);
+        ui.separator();
+        // 路徑列可能剛換了資料夾
+        tab.poll(ui.ctx());
+        if let Some(error) = &tab.error {
+            ui.colored_label(ui.visuals().error_fg_color, format!("無法開啟：{error}"));
+            return;
+        }
+        let full = ui.available_rect_before_wrap();
+        let split = (full.max.y - STATUS_HEIGHT).max(full.min.y);
+        let list = egui::Rect::from_min_max(full.min, egui::pos2(full.max.x, split));
+        let status = egui::Rect::from_min_max(egui::pos2(full.min.x, split), full.max);
+        ui.scope_builder(egui::UiBuilder::new().max_rect(list), |ui| {
+            ui.set_clip_rect(list.intersect(ui.clip_rect()));
+            views::details::show(
+                ui,
+                tab,
+                self.show_hidden,
+                self.cut,
+                self.icons,
+                self.actions,
+            );
+        });
+        ui.scope_builder(
+            egui::UiBuilder::new()
+                .max_rect(status)
+                .layout(egui::Layout::left_to_right(egui::Align::Center)),
+            |ui| {
+                if tab.is_loading() && tab.entries.is_empty() {
+                    ui.spinner();
+                }
+                let total = tab.visible(self.show_hidden).len();
+                let mut text = format!("{total} 個項目");
+                if !tab.selected.is_empty() {
+                    text += &format!("　已選取 {} 個", tab.selected.len());
+                }
+                if self.zoomed {
+                    text += "　｜　窗格已放大，雙擊頁籤還原";
+                }
+                ui.add(egui::Label::new(egui::RichText::new(text).weak()).truncate());
+            },
+        );
+    }
+
+    fn on_tab_button(&mut self, tab: &mut Tab, response: &egui::Response) {
+        if response.double_clicked() {
+            self.double_clicked = Some(tab.id);
+        }
+    }
+
+    fn context_menu(&mut self, ui: &mut Ui, tab: &mut Tab, path: NodePath) {
+        let folder = tab.path.clone();
+        if ui.button("複製頁籤").clicked() {
+            self.layout
+                .push(LayoutCommand::Duplicate(path, folder.clone()));
+            ui.close();
+        }
+        if ui.button("向右分割窗格").clicked() {
+            self.layout
+                .push(LayoutCommand::SplitRight(path, folder.clone()));
+            ui.close();
+        }
+        if ui.button("向下分割窗格").clicked() {
+            self.layout.push(LayoutCommand::SplitDown(path, folder));
+            ui.close();
+        }
+    }
+
+    fn on_add(&mut self, path: NodePath) {
+        self.layout.push(LayoutCommand::Add(path));
+    }
+
+    fn allowed_in_windows(&self, _tab: &mut Tab) -> bool {
+        false
+    }
+
+    fn scroll_bars(&self, _tab: &Tab) -> [bool; 2] {
+        [false, false]
+    }
+}
+
+/// 背景工作回報給介面的事件。
+enum Event {
+    /// 檔案操作結束：重讀所有頁籤（網路磁碟等監看不到變動）。
+    Changed,
+    /// 右鍵功能表選了「重新命名」。
+    Rename(u64),
+    /// 新資料夾建立完成。
+    Created(u64, PathBuf),
+}
+
+/// 送出事件並喚醒介面。
+fn notify(events: &Sender<Event>, ctx: &egui::Context, event: Event) {
+    let _ = events.send(event);
+    ctx.request_repaint();
+}
+
+/// 建立「新增資料夾」，名稱重複時加上編號。
+fn create_folder(parent: &Path) -> std::io::Result<PathBuf> {
+    for number in 1..1000 {
+        let name = match number {
+            1 => "新增資料夾".to_owned(),
+            n => format!("新增資料夾 ({n})"),
+        };
+        let path = parent.join(name);
+        match std::fs::create_dir(&path) {
+            Ok(()) => return Ok(path),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Err(std::io::ErrorKind::AlreadyExists.into())
+}
+
+pub struct App {
+    events: (Sender<Event>, Receiver<Event>),
+    /// 剪貼簿裡「剪下」中的項目，清單上淡化顯示。
+    cut: HashSet<PathBuf>,
+    clipboard_seen: u32,
+    dock: DockState<Tab>,
+    /// 有窗格放大時，這裡保存完整版面與被放大的窗格，`dock` 只含該窗格。
+    zoom: Option<(DockState<Tab>, NodePath)>,
+    show_hidden: bool,
+    window_size: [f32; 2],
+    icons: Icons,
+    menu: ContextMenu,
+    saved: String,
+    last_save: Instant,
+}
+
+impl App {
+    pub fn new(cc: &eframe::CreationContext<'_>, config: Config) -> Self {
+        theme::apply(&cc.egui_ctx);
+        platform::init(cc, &cc.egui_ctx);
+        let mut dock = config
+            .dock
+            .filter(|d| d.iter_all_tabs().next().is_some())
+            .unwrap_or_else(|| DockState::new(vec![Tab::new(home_dir())]));
+        // 上次開啟的資料夾可能已經不存在或磁碟未接上，錯誤會顯示在頁籤內
+        if let Some(path) = std::env::args_os().nth(1).map(PathBuf::from)
+            && path.is_dir()
+        {
+            dock.push_to_focused_leaf(Tab::new(path));
+        }
+        Self {
+            events: channel(),
+            cut: HashSet::new(),
+            clipboard_seen: 0,
+            dock,
+            zoom: None,
+            show_hidden: config.show_hidden,
+            window_size: config.window_size,
+            icons: Icons::default(),
+            menu: ContextMenu::new(),
+            saved: String::new(),
+            last_save: Instant::now(),
+        }
+    }
+
+    /// 目前焦點窗格的作用中頁籤。
+    fn focused_leaf(&self) -> Option<NodePath> {
+        self.dock
+            .focused_leaf()
+            .filter(|&p| self.dock.leaf(p).is_ok())
+            .or_else(|| self.dock.iter_leaves().next().map(|(p, _)| p))
+    }
+
+    fn active_tab(&mut self) -> Option<&mut Tab> {
+        let path = self.focused_leaf()?;
+        let leaf = self.dock.leaf_mut(path).ok()?;
+        let active = leaf.active.0;
+        leaf.tabs.get_mut(active)
+    }
+
+    fn add_tab(&mut self, leaf: NodePath, folder: PathBuf) {
+        self.dock.set_focused_node_and_surface(leaf);
+        self.dock.push_to_focused_leaf(Tab::new(folder));
+    }
+
+    fn apply_layout(&mut self, command: LayoutCommand) {
+        match command {
+            LayoutCommand::Add(leaf) => {
+                let folder = self
+                    .dock
+                    .leaf(leaf)
+                    .ok()
+                    .and_then(|l| l.tabs.get(l.active.0))
+                    .map_or_else(home_dir, |t| t.path.clone());
+                self.add_tab(leaf, folder);
+            }
+            LayoutCommand::Duplicate(leaf, folder) => self.add_tab(leaf, folder),
+            LayoutCommand::SplitRight(leaf, folder) => self.split(leaf, folder, true),
+            LayoutCommand::SplitDown(leaf, folder) => self.split(leaf, folder, false),
+            LayoutCommand::ToggleZoom(leaf) => {
+                if self.zoom.is_some() {
+                    self.unzoom();
+                } else {
+                    self.zoom(leaf);
+                }
+            }
+        }
+    }
+
+    fn zoom(&mut self, leaf: NodePath) {
+        if let Some(zoomed) = layout::zoom(&mut self.dock, leaf) {
+            let full = std::mem::replace(&mut self.dock, zoomed);
+            self.zoom = Some((full, leaf));
+        }
+    }
+
+    /// 還原版面，回傳原本被放大的窗格。
+    fn unzoom(&mut self) -> Option<NodePath> {
+        let (full, leaf) = self.zoom.take()?;
+        let zoomed = std::mem::replace(&mut self.dock, full);
+        layout::unzoom(zoomed, &mut self.dock, leaf);
+        Some(leaf)
+    }
+
+    fn split(&mut self, leaf: NodePath, folder: PathBuf, right: bool) {
+        // 放大中要分割時先還原版面
+        let leaf = self.unzoom().unwrap_or(leaf);
+        let tabs = vec![Tab::new(folder)];
+        let tree = self.dock.main_surface_mut();
+        let node: NodeIndex = leaf.node;
+        if right {
+            tree.split_right(node, 0.5, tabs);
+        } else {
+            tree.split_below(node, 0.5, tabs);
+        }
+    }
+
+    fn open(&mut self, path: &Path) {
+        if path.is_dir() {
+            if let Some(tab) = self.active_tab() {
+                tab.navigate(path.to_path_buf());
+            }
+        } else {
+            platform::open(path);
+        }
+    }
+
+    fn show_menu(&mut self, ctx: &egui::Context, id: u64, background: bool) {
+        let Some((_, tab)) = self.dock.iter_all_tabs().find(|(_, t)| t.id == id) else {
+            return;
+        };
+        let target = if background {
+            MenuTarget::Background(tab.path.clone())
+        } else {
+            MenuTarget::Items(tab.selection())
+        };
+        let extended = ctx.input(|i| i.modifiers.shift);
+        let (events, ctx) = (self.events.0.clone(), ctx.clone());
+        self.menu.show(
+            target,
+            extended,
+            Box::new(move |rename| {
+                if rename {
+                    notify(&events, &ctx, Event::Rename(id));
+                }
+                notify(&events, &ctx, Event::Changed);
+            }),
+        );
+    }
+
+    /// 檔案操作結束時呼叫的回呼。
+    fn changed(&self, ctx: &egui::Context) -> Box<dyn FnOnce() + Send> {
+        let (events, ctx) = (self.events.0.clone(), ctx.clone());
+        Box::new(move || notify(&events, &ctx, Event::Changed))
+    }
+
+    fn tab_mut(&mut self, id: u64) -> Option<&mut Tab> {
+        self.dock
+            .iter_all_tabs_mut()
+            .map(|(_, t)| t)
+            .find(|t| t.id == id)
+    }
+
+    fn handle_events(&mut self) {
+        while let Ok(event) = self.events.1.try_recv() {
+            match event {
+                Event::Changed => {
+                    for (_, tab) in self.dock.iter_all_tabs_mut() {
+                        tab.dirty.store(true, Ordering::Relaxed);
+                    }
+                }
+                Event::Rename(id) => {
+                    if let Some(tab) = self.tab_mut(id) {
+                        tab.start_rename();
+                    }
+                }
+                Event::Created(id, path) => {
+                    if let Some(tab) = self.tab_mut(id)
+                        && path.parent() == Some(tab.path.as_path())
+                    {
+                        tab.pending = Some((path, true));
+                        tab.dirty.store(true, Ordering::Relaxed);
+                    }
+                }
+            }
+        }
+        let sequence = platform::clipboard_sequence();
+        if sequence != self.clipboard_seen {
+            self.clipboard_seen = sequence;
+            self.cut = match platform::clipboard_get() {
+                Some((paths, true)) => paths.into_iter().collect(),
+                _ => HashSet::new(),
+            };
+        }
+    }
+
+    fn new_folder(&mut self, ctx: &egui::Context) {
+        let Some(tab) = self.active_tab() else {
+            return;
+        };
+        let (id, parent) = (tab.id, tab.path.clone());
+        let (events, ctx) = (self.events.0.clone(), ctx.clone());
+        std::thread::spawn(move || match create_folder(&parent) {
+            Ok(path) => notify(&events, &ctx, Event::Created(id, path)),
+            Err(error) => eprintln!("無法建立資料夾：{error}"),
+        });
+    }
+
+    fn paste(&mut self, ctx: &egui::Context) {
+        let Some(folder) = self.active_tab().map(|t| t.path.clone()) else {
+            return;
+        };
+        let Some((paths, cut)) = platform::clipboard_get() else {
+            return;
+        };
+        // 剪下後貼回原處等於沒有動作
+        if cut && paths.iter().all(|p| p.parent() == Some(folder.as_path())) {
+            return;
+        }
+        platform::transfer(paths, folder, cut, self.changed(ctx));
+        if cut {
+            platform::clipboard_clear();
+        }
+    }
+
+    /// 複製、剪下、貼上、刪除、重新命名、新資料夾。
+    fn file_shortcuts(&mut self, ctx: &egui::Context, paste: bool) {
+        let (copy, cut, shift) = ctx.input(|i| {
+            (
+                i.events.iter().any(|e| matches!(e, egui::Event::Copy)),
+                i.events.iter().any(|e| matches!(e, egui::Event::Cut)),
+                i.modifiers.shift && !i.modifiers.command,
+            )
+        });
+        let pressed = |modifiers, key| ctx.input_mut(|i| i.consume_key(modifiers, key));
+        if paste {
+            self.paste(ctx);
+        }
+        if pressed(Modifiers::COMMAND | Modifiers::SHIFT, Key::N) {
+            self.new_folder(ctx);
+        }
+        // Windows 上 Shift+Delete 會以「剪下」事件送達，代表永久刪除
+        let permanent = cut && shift;
+        let delete = pressed(Modifiers::NONE, Key::Delete) || permanent;
+        let rename = pressed(Modifiers::NONE, Key::F2);
+        let done = self.changed(ctx);
+        let Some(tab) = self.active_tab() else {
+            return;
+        };
+        if rename {
+            tab.start_rename();
+        }
+        let selection = tab.selection();
+        if selection.is_empty() {
+            return;
+        }
+        if delete {
+            platform::delete(selection, permanent, done);
+        } else if copy || cut {
+            platform::clipboard_set(&selection, cut);
+        }
+    }
+
+    fn shortcuts(&mut self, ctx: &egui::Context) {
+        // 一律取走，避免在輸入框裡貼上之後又貼一次檔案
+        let paste = platform::take_paste_request();
+        // 正在輸入文字時，按鍵交給輸入框
+        if ctx.egui_wants_keyboard_input() {
+            return;
+        }
+        self.file_shortcuts(ctx, paste);
+        let pressed = |modifiers, key| ctx.input_mut(|i| i.consume_key(modifiers, key));
+        if pressed(Modifiers::COMMAND, Key::H) {
+            self.show_hidden = !self.show_hidden;
+        }
+        let Some(leaf) = self.focused_leaf() else {
+            return;
+        };
+        let show_hidden = self.show_hidden;
+        if pressed(Modifiers::COMMAND, Key::T) {
+            self.apply_layout(LayoutCommand::Add(leaf));
+            return;
+        }
+        if pressed(Modifiers::COMMAND, Key::W) {
+            if let Ok(l) = self.dock.leaf(leaf) {
+                let tab = l.active;
+                self.dock.remove_tab((leaf, tab).into());
+            }
+            return;
+        }
+        let Some(tab) = self.active_tab() else {
+            return;
+        };
+        if pressed(Modifiers::ALT, Key::ArrowLeft) || pressed(Modifiers::NONE, Key::Backspace) {
+            tab.go_back();
+        } else if pressed(Modifiers::ALT, Key::ArrowRight) {
+            tab.go_forward();
+        } else if pressed(Modifiers::ALT, Key::ArrowUp) {
+            tab.go_up();
+        } else if pressed(Modifiers::NONE, Key::F5) {
+            tab.reload(ctx);
+        } else if pressed(Modifiers::COMMAND, Key::L) {
+            tab.path_edit = Some(tab.path.display().to_string());
+            tab.focus_path_edit = true;
+        } else if pressed(Modifiers::COMMAND, Key::A) {
+            tab.selected = tab
+                .visible(show_hidden)
+                .into_iter()
+                .map(|i| tab.entries[i].path.clone())
+                .collect();
+        } else if pressed(Modifiers::NONE, Key::Escape) {
+            tab.selected.clear();
+        } else if pressed(Modifiers::SHIFT, Key::ArrowDown) {
+            tab.move_cursor(&tab.visible(show_hidden), 1, true);
+        } else if pressed(Modifiers::SHIFT, Key::ArrowUp) {
+            tab.move_cursor(&tab.visible(show_hidden), -1, true);
+        } else if pressed(Modifiers::NONE, Key::ArrowDown) {
+            tab.move_cursor(&tab.visible(show_hidden), 1, false);
+        } else if pressed(Modifiers::NONE, Key::ArrowUp) {
+            tab.move_cursor(&tab.visible(show_hidden), -1, false);
+        } else if pressed(Modifiers::NONE, Key::Enter)
+            && let [path] = tab.selection().as_slice()
+        {
+            let path = path.clone();
+            self.open(&path);
+        }
+    }
+
+    fn save(&mut self) {
+        // 保存的永遠是完整版面
+        let zoomed = self.unzoom();
+        // 借用版面序列化，完成後放回
+        let dock = std::mem::replace(&mut self.dock, DockState::new(Vec::new()));
+        let config = Config {
+            window_size: self.window_size,
+            show_hidden: self.show_hidden,
+            dock: Some(dock),
+        };
+        if let Some(text) = config.serialize()
+            && text != self.saved
+        {
+            Config::write(&text);
+            self.saved = text;
+        }
+        if let Some(dock) = config.dock {
+            self.dock = dock;
+        }
+        if let Some(leaf) = zoomed {
+            self.zoom(leaf);
+        }
+        self.last_save = Instant::now();
+    }
+}
+
+impl eframe::App for App {
+    fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
+        let ctx = ui.ctx().clone();
+        ctx.input(|i| {
+            let viewport = i.viewport();
+            if viewport.maximized != Some(true)
+                && viewport.minimized != Some(true)
+                && let Some(rect) = viewport.inner_rect
+            {
+                self.window_size = [rect.width(), rect.height()];
+            }
+        });
+        self.handle_events();
+        self.shortcuts(&ctx);
+
+        let mut actions = Vec::new();
+        let mut viewer = Viewer {
+            show_hidden: self.show_hidden,
+            cut: &self.cut,
+            zoomed: self.zoom.is_some(),
+            double_clicked: None,
+            icons: &mut self.icons,
+            actions: &mut actions,
+            layout: Vec::new(),
+        };
+        let mut style = egui_dock::Style::from_egui(ui.style());
+        style.tab_bar.height = 30.0;
+        // 拖曳頁籤時直接標示放下後會佔的區域，不顯示方向按鈕
+        let accent = ui.visuals().hyperlink_color;
+        style.overlay.overlay_type = egui_dock::OverlayType::HighlightedAreas;
+        style.overlay.selection_color = accent.gamma_multiply(0.22);
+        style.overlay.hovered_leaf_highlight.stroke = egui::Stroke::new(1.5, accent);
+        style.overlay.hovered_leaf_highlight.corner_radius = egui::CornerRadius::same(5);
+        // 放大中只有一個窗格，不允許再分割
+        let splits = if self.zoom.is_some() {
+            egui_dock::AllowedSplits::None
+        } else {
+            egui_dock::AllowedSplits::All
+        };
+        // 根 `Ui` 沒有底色，用 CentralPanel 鋪滿主題背景
+        egui::CentralPanel::default()
+            .frame(
+                egui::Frame::new()
+                    .fill(ui.visuals().panel_fill)
+                    .inner_margin(4),
+            )
+            .show(ui, |ui| {
+                DockArea::new(&mut self.dock)
+                    .style(style)
+                    .show_add_buttons(true)
+                    .show_leaf_close_all_buttons(false)
+                    .show_leaf_collapse_buttons(false)
+                    .allowed_splits(splits)
+                    .show_inside(ui, &mut viewer);
+            });
+        let mut commands = viewer.layout;
+        if let Some(id) = viewer.double_clicked
+            && let Some((path, _)) = self.dock.iter_all_tabs().find(|(_, t)| t.id == id)
+        {
+            commands.push(LayoutCommand::ToggleZoom(path.node_path()));
+        }
+        for command in commands {
+            self.apply_layout(command);
+        }
+        for action in actions {
+            match action {
+                Action::Open(path) => self.open(&path),
+                Action::OpenInNewTab(path) => {
+                    if let Some(leaf) = self.focused_leaf() {
+                        self.add_tab(leaf, path);
+                    }
+                }
+                Action::Menu { tab, background } => self.show_menu(&ctx, tab, background),
+                Action::Rename { tab, path, name } => {
+                    let done = self.changed(&ctx);
+                    if let Some(tab) = self.tab_mut(tab) {
+                        tab.pending = Some((path.with_file_name(&name), false));
+                    }
+                    platform::rename(path, name, done);
+                }
+            }
+        }
+        // 放大中的窗格頁籤全關掉時，還原版面並移除該窗格
+        if self.zoom.is_some() && self.dock.iter_all_tabs().next().is_none() {
+            self.unzoom();
+            ctx.request_repaint();
+        }
+        // 關掉最後一個頁籤時回到家目錄，視窗不會變成一片空白
+        if self.dock.iter_all_tabs().next().is_none() {
+            self.dock = DockState::new(vec![Tab::new(home_dir())]);
+            ctx.request_repaint();
+        }
+        if self.last_save.elapsed() >= AUTOSAVE_INTERVAL {
+            self.save();
+        }
+        // 閒置時 egui 不會重繪，排定下一次自動保存
+        ctx.request_repaint_after(AUTOSAVE_INTERVAL);
+    }
+
+    fn on_exit(&mut self) {
+        self.save();
+    }
+}
