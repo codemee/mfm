@@ -1,8 +1,11 @@
 mod clipboard;
 mod context_menu;
+mod dragdrop;
+mod dragimage;
 mod fileops;
+mod hook;
 mod icons;
-mod keys;
+mod pidl;
 
 use std::os::windows::ffi::OsStrExt;
 use std::os::windows::fs::MetadataExt;
@@ -21,9 +24,10 @@ use windows::core::{PCWSTR, w};
 
 pub use clipboard::{clipboard_clear, clipboard_get, clipboard_sequence, clipboard_set};
 pub use context_menu::ContextMenu;
+pub use dragdrop::start_drag;
 pub use fileops::{delete, rename, transfer};
+pub use hook::take_paste_request;
 pub use icons::file_icon;
-pub use keys::take_paste_request;
 
 static MAIN_WINDOW: AtomicIsize = AtomicIsize::new(0);
 
@@ -31,7 +35,8 @@ static MAIN_WINDOW: AtomicIsize = AtomicIsize::new(0);
 pub fn init(frame: &impl HasWindowHandle, ctx: &egui::Context) {
     if let Ok(RawWindowHandle::Win32(handle)) = frame.window_handle().map(|h| h.as_raw()) {
         MAIN_WINDOW.store(handle.hwnd.get(), Ordering::Relaxed);
-        keys::install(main_window(), ctx.clone());
+        hook::install(main_window(), ctx.clone());
+        dragdrop::register(main_window(), ctx.clone());
     }
 }
 

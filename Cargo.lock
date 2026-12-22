@@ -1967,6 +1967,7 @@ dependencies = [
  "ron",
  "serde",
  "windows",
+ "windows-core",
 ]
 
 [[package]]

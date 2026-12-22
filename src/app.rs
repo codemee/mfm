@@ -10,6 +10,7 @@ use eframe::egui::{self, Key, Modifiers, Ui};
 use egui_dock::{DockArea, DockState, NodeIndex, NodePath, TabViewer};
 
 use crate::config::Config;
+use crate::dnd::{self, Zone};
 use crate::layout;
 use crate::platform::{self, ContextMenu, MenuTarget};
 use crate::tab::Tab;
@@ -40,6 +41,8 @@ struct Viewer<'a> {
     zoomed: bool,
     /// 這一幀被雙擊的頁籤。
     double_clicked: Option<u64>,
+    /// 這一幀畫出來的拖放目標。
+    zones: Vec<Zone>,
     icons: &'a mut Icons,
     actions: &'a mut Vec<Action>,
     layout: Vec<LayoutCommand>,
@@ -58,7 +61,15 @@ impl TabViewer for Viewer<'_> {
 
     fn ui(&mut self, ui: &mut Ui, tab: &mut Tab) {
         tab.poll(ui.ctx());
-        views::pathbar::show(ui, tab);
+        // 整個頁籤內容代表目前資料夾；之後加入的路徑列與資料夾列蓋在上面
+        let whole = self.zones.len();
+        self.zones.push(Zone {
+            rect: ui.clip_rect(),
+            folder: tab.path.clone(),
+        });
+        views::pathbar::show(ui, tab, &mut self.zones);
+        // 路徑列可能剛換了資料夾
+        self.zones[whole].folder = tab.path.clone();
         ui.separator();
         // 路徑列可能剛換了資料夾
         tab.poll(ui.ctx());
@@ -79,6 +90,7 @@ impl TabViewer for Viewer<'_> {
                 self.cut,
                 self.icons,
                 self.actions,
+                &mut self.zones,
             );
         });
         ui.scope_builder(
@@ -103,6 +115,10 @@ impl TabViewer for Viewer<'_> {
     }
 
     fn on_tab_button(&mut self, tab: &mut Tab, response: &egui::Response) {
+        self.zones.push(Zone {
+            rect: response.rect,
+            folder: tab.path.clone(),
+        });
         if response.double_clicked() {
             self.double_clicked = Some(tab.id);
         }
@@ -335,7 +351,7 @@ impl App {
             .find(|t| t.id == id)
     }
 
-    fn handle_events(&mut self) {
+    fn handle_events(&mut self, ctx: &egui::Context) {
         while let Ok(event) = self.events.1.try_recv() {
             match event {
                 Event::Changed => {
@@ -357,6 +373,10 @@ impl App {
                     }
                 }
             }
+        }
+        for drop in dnd::take_drops() {
+            let done = self.changed(ctx);
+            platform::transfer(drop.paths, drop.folder, drop.moving, done);
         }
         let sequence = platform::clipboard_sequence();
         if sequence != self.clipboard_seen {
@@ -538,7 +558,7 @@ impl eframe::App for App {
                 self.window_size = [rect.width(), rect.height()];
             }
         });
-        self.handle_events();
+        self.handle_events(&ctx);
         self.shortcuts(&ctx);
 
         let mut actions = Vec::new();
@@ -547,6 +567,7 @@ impl eframe::App for App {
             cut: &self.cut,
             zoomed: self.zoom.is_some(),
             double_clicked: None,
+            zones: Vec::new(),
             icons: &mut self.icons,
             actions: &mut actions,
             layout: Vec::new(),
@@ -581,6 +602,16 @@ impl eframe::App for App {
                     .allowed_splits(splits)
                     .show_inside(ui, &mut viewer);
             });
+        dnd::set_zones(viewer.zones);
+        if let Some(rect) = dnd::highlight() {
+            let layer = egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("drop"));
+            ctx.layer_painter(layer).rect_stroke(
+                rect.shrink(1.0),
+                egui::CornerRadius::same(5),
+                egui::Stroke::new(2.0, ui.visuals().hyperlink_color),
+                egui::StrokeKind::Inside,
+            );
+        }
         let mut commands = viewer.layout;
         if let Some(id) = viewer.double_clicked
             && let Some((path, _)) = self.dock.iter_all_tabs().find(|(_, t)| t.id == id)
@@ -593,6 +624,11 @@ impl eframe::App for App {
         for action in actions {
             match action {
                 Action::Open(path) => self.open(&path),
+                Action::StartDrag(id) => {
+                    if let Some(tab) = self.tab_mut(id) {
+                        platform::start_drag(tab.selection());
+                    }
+                }
                 Action::OpenInNewTab(path) => {
                     if let Some(leaf) = self.focused_leaf() {
                         self.add_tab(leaf, path);

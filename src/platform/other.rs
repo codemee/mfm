@@ -70,3 +70,5 @@ pub fn rename(path: std::path::PathBuf, name: String, done: Done) {
     let _ = std::fs::rename(&path, path.with_file_name(name));
     done();
 }
+
+pub fn start_drag(_paths: Vec<std::path::PathBuf>) {}

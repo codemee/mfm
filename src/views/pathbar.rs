@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 
 use eframe::egui::{self, Align, Layout, Sense, Ui, vec2};
 
+use crate::dnd::Zone;
 use crate::tab::Tab;
 use crate::theme::{Icon, icon_button};
 
@@ -16,7 +17,7 @@ fn parse(text: &str) -> PathBuf {
     PathBuf::from(text)
 }
 
-pub fn show(ui: &mut Ui, tab: &mut Tab) {
+pub fn show(ui: &mut Ui, tab: &mut Tab, zones: &mut Vec<Zone>) {
     ui.horizontal(|ui| {
         if icon_button(ui, Icon::Back, !tab.back.is_empty(), "上一頁 (Alt+←)") {
             tab.go_back();
@@ -33,7 +34,7 @@ pub fn show(ui: &mut Ui, tab: &mut Tab) {
         if tab.path_edit.is_some() {
             edit(ui, tab);
         } else {
-            breadcrumbs(ui, tab);
+            breadcrumbs(ui, tab, zones);
         }
     });
 }
@@ -56,7 +57,7 @@ fn edit(ui: &mut Ui, tab: &mut Tab) {
     }
 }
 
-fn breadcrumbs(ui: &mut Ui, tab: &mut Tab) {
+fn breadcrumbs(ui: &mut Ui, tab: &mut Tab, zones: &mut Vec<Zone>) {
     let mut parts: Vec<PathBuf> = tab.path.ancestors().map(Path::to_path_buf).collect();
     parts.reverse();
     let mut target = None;
@@ -86,7 +87,12 @@ fn breadcrumbs(ui: &mut Ui, tab: &mut Tab) {
                     if i > 0 {
                         ui.weak("›");
                     }
-                    if ui.button(name).clicked() {
+                    let button = ui.button(name);
+                    zones.push(Zone {
+                        rect: button.rect.intersect(ui.clip_rect()),
+                        folder: part.clone(),
+                    });
+                    if button.clicked() {
                         target = Some(part.clone());
                     }
                 }

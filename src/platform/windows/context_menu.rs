@@ -8,14 +8,14 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::channel;
 
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
-use windows::Win32::System::Com::{CoTaskMemFree, IBindCtx};
+use windows::Win32::System::Com::IBindCtx;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Ole::OleInitialize;
 use windows::Win32::UI::Shell::Common::ITEMIDLIST;
 use windows::Win32::UI::Shell::{
     CMF_CANRENAME, CMF_EXPLORE, CMF_EXTENDEDVERBS, CMF_NORMAL, CMINVOKECOMMANDINFO,
     CMINVOKECOMMANDINFOEX, GCS_VERBW, IContextMenu, IContextMenu2, IContextMenu3, IShellFolder,
-    SHBindToObject, SHBindToParent, SHParseDisplayName,
+    SHBindToObject, SHBindToParent,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DispatchMessageW, GetCursorPos,
@@ -26,6 +26,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{Interface, PCSTR, PCWSTR, PSTR, Result, w};
 
+use super::pidl::Pidl;
 use super::wide;
 use crate::platform::MenuTarget;
 
@@ -183,26 +184,6 @@ unsafe extern "system" fn window_proc(
             unsafe { DefWindowProcW(window, message, wparam, lparam) }
         }
         _ => unsafe { DefWindowProcW(window, message, wparam, lparam) },
-    }
-}
-
-/// 絕對 PIDL，離開範圍時釋放。
-struct Pidl(*mut ITEMIDLIST);
-
-impl Pidl {
-    fn parse(path: &Path) -> Result<Self> {
-        let name = wide(path);
-        let mut pidl = std::ptr::null_mut();
-        unsafe {
-            SHParseDisplayName(PCWSTR(name.as_ptr()), None::<&IBindCtx>, &mut pidl, 0, None)?;
-        }
-        Ok(Self(pidl))
-    }
-}
-
-impl Drop for Pidl {
-    fn drop(&mut self) {
-        unsafe { CoTaskMemFree(Some(self.0 as *const _)) }
     }
 }
 

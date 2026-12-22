@@ -1,4 +1,4 @@
-//! 攔截貼上按鍵。
+//! 主視窗的訊息掛鉤：攔截貼上按鍵，以及在訊息迴圈中啟動拖曳。
 //!
 //! egui 只在剪貼簿有文字或圖片時才回報 `Ctrl+V`；剪貼簿裡只有檔案時什麼事件都沒有，
 //! 所以直接在主視窗的訊息上攔。
@@ -10,10 +10,28 @@ use eframe::egui;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_CONTROL, VK_MENU, VK_SHIFT};
 use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
-use windows::Win32::UI::WindowsAndMessaging::WM_KEYDOWN;
+use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, RegisterWindowMessageW, WM_KEYDOWN};
+use windows::core::w;
 
 static PASTE: AtomicBool = AtomicBool::new(false);
 static CONTEXT: OnceLock<egui::Context> = OnceLock::new();
+
+fn drag_message() -> u32 {
+    static MESSAGE: OnceLock<u32> = OnceLock::new();
+    *MESSAGE.get_or_init(|| unsafe { RegisterWindowMessageW(w!("mfm.StartDrag")) })
+}
+
+/// 排一個「開始拖曳」訊息給主視窗。
+pub(super) fn post_drag() {
+    unsafe {
+        let _ = PostMessageW(
+            Some(super::main_window()),
+            drag_message(),
+            WPARAM(0),
+            LPARAM(0),
+        );
+    }
+}
 
 pub(super) fn install(window: HWND, ctx: egui::Context) {
     let _ = CONTEXT.set(ctx);
@@ -35,6 +53,10 @@ unsafe extern "system" fn subclass(
     _id: usize,
     _data: usize,
 ) -> LRESULT {
+    if message == drag_message() {
+        super::dragdrop::run_drag(window);
+        return LRESULT(0);
+    }
     // lparam 第 30 位元表示按住不放的自動重複
     if message == WM_KEYDOWN && wparam.0 == usize::from(b'V') && lparam.0 & (1 << 30) == 0 {
         let down = |key: u16| unsafe { GetKeyState(i32::from(key)) } < 0;

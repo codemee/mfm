@@ -107,19 +107,29 @@ pub fn clipboard_set(paths: &[PathBuf], cut: bool) -> bool {
         && clipboard.set(effect_format(), &effect.to_le_bytes())
 }
 
-/// 剪貼簿裡的檔案，以及是否為「剪下」。
-pub fn clipboard_get() -> Option<(Vec<PathBuf>, bool)> {
-    let _clipboard = Clipboard::open()?;
+/// `HDROP` 裡的檔案路徑。
+///
+/// # Safety
+/// `drop` 必須是有效的 `HDROP`。
+pub(super) unsafe fn paths_of(drop: HDROP) -> Vec<PathBuf> {
     unsafe {
-        let drop = HDROP(GetClipboardData(u32::from(CF_HDROP.0)).ok()?.0);
         let count = DragQueryFileW(drop, u32::MAX, None);
-        let paths = (0..count)
+        (0..count)
             .map(|i| {
                 let mut name = vec![0u16; DragQueryFileW(drop, i, None) as usize + 1];
                 let length = DragQueryFileW(drop, i, Some(&mut name)) as usize;
                 PathBuf::from(OsString::from_wide(&name[..length]))
             })
-            .collect();
+            .collect()
+    }
+}
+
+/// 剪貼簿裡的檔案，以及是否為「剪下」。
+pub fn clipboard_get() -> Option<(Vec<PathBuf>, bool)> {
+    let _clipboard = Clipboard::open()?;
+    unsafe {
+        let drop = HDROP(GetClipboardData(u32::from(CF_HDROP.0)).ok()?.0);
+        let paths = paths_of(drop);
         let cut = GetClipboardData(effect_format())
             .ok()
             .is_some_and(|handle| {

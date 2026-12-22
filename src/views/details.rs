@@ -10,6 +10,7 @@ use eframe::egui::{self, Align, Layout, Sense, Ui, vec2};
 use egui_extras::{Column, TableBuilder};
 
 use super::{Action, Icons};
+use crate::dnd::Zone;
 use crate::fs::{self, Entry, SortKey};
 use crate::tab::Tab;
 
@@ -90,6 +91,7 @@ pub fn show(
     cut: &HashSet<PathBuf>,
     icons: &mut Icons,
     actions: &mut Vec<Action>,
+    zones: &mut Vec<Zone>,
 ) {
     let visible = tab.visible(show_hidden);
     let modifiers = ui.input(|i| i.modifiers);
@@ -111,9 +113,12 @@ pub fn show(
         .flatten();
 
     let mut clicked_header = None;
+    // 捲出畫面的列不能當放置目標（扣掉表頭）
+    let mut clip = area.intersect(ui.clip_rect());
+    clip.min.y += ROW_HEIGHT;
     let mut table = TableBuilder::new(ui)
         .id_salt(("files", tab.id))
-        .sense(Sense::click())
+        .sense(Sense::click_and_drag())
         .drag_to_scroll(egui::scroll_area::DragScroll::Never)
         .auto_shrink(false)
         // 預設最少 200 點高，矮窗格會把狀態列擠出畫面
@@ -205,7 +210,19 @@ pub fn show(
                 });
 
                 let response = row.response();
-                if response.double_clicked() {
+                if entry.is_dir {
+                    // 資料夾列本身是放置目標
+                    zones.push(Zone {
+                        rect: response.rect.intersect(clip),
+                        folder: entry.path.clone(),
+                    });
+                }
+                if response.drag_started_by(egui::PointerButton::Primary) {
+                    if !selected {
+                        tab.click(&visible, index, false, false);
+                    }
+                    actions.push(Action::StartDrag(tab.id));
+                } else if response.double_clicked() {
                     actions.push(if entry.is_dir && modifiers.command {
                         Action::OpenInNewTab(entry.path.clone())
                     } else {

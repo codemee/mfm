@@ -2,6 +2,7 @@
 
 mod app;
 mod config;
+mod dnd;
 mod fs;
 mod layout;
 mod platform;
@@ -22,6 +23,8 @@ fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("mfm")
+            // winit 內建的拖放拿不到游標位置，改由本程式自己註冊
+            .with_drag_and_drop(false)
             .with_inner_size(config.window_size)
             .with_min_inner_size([480.0, 320.0]),
         ..Default::default()

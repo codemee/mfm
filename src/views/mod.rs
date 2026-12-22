@@ -13,6 +13,8 @@ use crate::platform;
 pub enum Action {
     Open(PathBuf),
     OpenInNewTab(PathBuf),
+    /// 開始拖曳該頁籤選取的項目。
+    StartDrag(u64),
     Rename {
         tab: u64,
         path: PathBuf,
