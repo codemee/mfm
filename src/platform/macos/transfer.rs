@@ -157,7 +157,7 @@ pub fn unique(target: &Path, is_dir: bool, copy: bool) -> PathBuf {
 }
 
 /// 同一個資料夾裡不會撞名的隱藏暫存檔。
-fn temporary(folder: &Path) -> PathBuf {
+pub fn temporary(folder: &Path) -> PathBuf {
     static NEXT: AtomicU64 = AtomicU64::new(0);
     loop {
         let number = NEXT.fetch_add(1, Ordering::Relaxed);

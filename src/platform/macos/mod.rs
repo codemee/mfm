@@ -1,12 +1,15 @@
 //! macOS 平台層。
 
 mod clipboard;
+mod compress;
+mod context_menu;
 mod dialogs;
 mod fileops;
 mod hook;
 mod icons;
 mod main_loop;
 mod places;
+mod responder;
 mod text;
 mod thumbnail;
 mod transfer;
@@ -15,6 +18,7 @@ use std::cell::RefCell;
 use std::path::Path;
 
 use eframe::egui;
+use objc2::MainThreadMarker;
 use objc2::rc::Retained;
 use objc2_app_kit::{NSView, NSWindow, NSWorkspace};
 use objc2_foundation::{NSNumber, NSURL, NSURLIsPackageKey};
@@ -23,6 +27,7 @@ use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 pub use clipboard::{
     clipboard_clear, clipboard_cut, clipboard_get, clipboard_sequence, clipboard_set,
 };
+pub use context_menu::ContextMenu;
 pub use fileops::{delete, rename, transfer};
 pub use hook::take_paste_request;
 pub use icons::{file_icon, shell_info};
@@ -30,7 +35,6 @@ pub use places::{drives, quick_access};
 pub use text::decode_ansi;
 pub use thumbnail::{is_online_only, thumbnail};
 
-use super::MenuTarget;
 use crate::i18n::{fill, t};
 
 pub fn is_hidden(name: &str, meta: &std::fs::Metadata) -> bool {
@@ -41,16 +45,6 @@ pub fn is_hidden(name: &str, meta: &std::fs::Metadata) -> bool {
 /// 是否當成資料夾瀏覽；`.app` 等套件雖然是目錄，操作上是一個檔案。
 pub fn is_folder(path: &Path, meta: &std::fs::Metadata) -> bool {
     meta.is_dir() && !is_package(path)
-}
-
-pub struct ContextMenu;
-
-impl ContextMenu {
-    pub fn new() -> Self {
-        Self
-    }
-
-    pub fn show(&self, _target: MenuTarget, _extended: bool, _done: Box<dyn FnOnce(bool) + Send>) {}
 }
 
 /// 用系統預設程式開啟。啟動外部程式可能耗時，放到背景執行緒。
@@ -85,6 +79,9 @@ pub fn init(frame: &impl HasWindowHandle, ctx: &egui::Context) {
     let view = unsafe { handle.ns_view.cast::<NSView>().as_ref() };
     if let Some(window) = view.window() {
         hook::install(window.windowNumber(), ctx.clone());
+        if let Some(mtm) = MainThreadMarker::new() {
+            responder::install(view, mtm);
+        }
         MAIN_WINDOW.set(Some(window));
     }
 }
@@ -98,6 +95,11 @@ pub fn max_button_hovered() -> bool {
 pub fn apply_window_icon() {}
 
 pub fn start_drag(_paths: Vec<std::path::PathBuf>) {}
+
+/// 主視窗；只能在主執行緒取得。
+fn main_window() -> Option<Retained<NSWindow>> {
+    MAIN_WINDOW.with_borrow(|window| window.clone())
+}
 
 /// 檔案路徑轉成 `NSURL`。
 fn file_url(path: &Path) -> Option<Retained<NSURL>> {

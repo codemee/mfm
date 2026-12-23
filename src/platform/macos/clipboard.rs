@@ -8,7 +8,10 @@ use std::path::PathBuf;
 use objc2::ClassType;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyClass, AnyObject, ProtocolObject};
-use objc2_app_kit::{NSPasteboard, NSPasteboardURLReadingFileURLsOnlyKey, NSPasteboardWriting};
+use objc2_app_kit::{
+    NSPasteboard, NSPasteboardType, NSPasteboardTypeFileURL, NSPasteboardURLReadingFileURLsOnlyKey,
+    NSPasteboardWriting,
+};
 use objc2_foundation::{NSArray, NSDictionary, NSNumber, NSString, NSURL, ns_string};
 
 use super::file_url;
@@ -17,8 +20,23 @@ fn cut_marker() -> &'static NSString {
     ns_string!("io.github.codemee.mfm.cut")
 }
 
+/// 表示檔案的剪貼簿格式：file URL 與舊式的檔名清單。
+pub(super) fn file_types() -> [&'static NSPasteboardType; 2] {
+    // 舊式常數已標示為過時，但仍有服務使用，直接寫名稱
+    let names = ns_string!("NSFilenamesPboardType");
+    // SAFETY: 系統提供的常數
+    [unsafe { NSPasteboardTypeFileURL }, names]
+}
+
+/// 剪貼簿裡是否有檔案。只看格式，不讀內容。
+pub(super) fn has_files() -> bool {
+    NSPasteboard::generalPasteboard()
+        .availableTypeFromArray(&NSArray::from_slice(&file_types()))
+        .is_some()
+}
+
 /// 放進剪貼簿；拖曳用的剪貼簿也適用。
-fn write(board: &NSPasteboard, paths: &[PathBuf], cut: bool) -> bool {
+pub(super) fn write(board: &NSPasteboard, paths: &[PathBuf], cut: bool) -> bool {
     let urls: Vec<Retained<ProtocolObject<dyn NSPasteboardWriting>>> = paths
         .iter()
         .filter_map(|p| file_url(p))
