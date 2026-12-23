@@ -8,6 +8,7 @@ use super::Action;
 use crate::dnd::Zone;
 use crate::fs::SortKey;
 use crate::i18n::t;
+use crate::platform::{Shortcut, hint, tip};
 use crate::tab::{Tab, View};
 use crate::theme::{Icon, icon_button, icon_response};
 
@@ -28,14 +29,19 @@ pub fn show(
     actions: &mut Vec<Action>,
 ) {
     ui.horizontal(|ui| {
-        if icon_button(ui, Icon::Back, !tab.back.is_empty(), t("上一頁 (Alt+←)")) {
+        if icon_button(
+            ui,
+            Icon::Back,
+            !tab.back.is_empty(),
+            &tip(t("上一頁"), Shortcut::Back),
+        ) {
             tab.go_back();
         }
         if icon_button(
             ui,
             Icon::Forward,
             !tab.forward.is_empty(),
-            t("下一頁 (Alt+→)"),
+            &tip(t("下一頁"), Shortcut::Forward),
         ) {
             tab.go_forward();
         }
@@ -43,11 +49,16 @@ pub fn show(
             ui,
             Icon::Up,
             tab.path.parent().is_some(),
-            t("上一層 (Alt+↑)"),
+            &tip(t("上一層"), Shortcut::Up),
         ) {
             tab.go_up();
         }
-        if icon_button(ui, Icon::Refresh, true, t("重新整理 (F5)")) {
+        if icon_button(
+            ui,
+            Icon::Refresh,
+            true,
+            &tip(t("重新整理"), Shortcut::Refresh),
+        ) {
             tab.reload(ui.ctx());
         }
         let filter_width = if tab.filter.is_some() {
@@ -71,16 +82,16 @@ pub fn show(
 fn view_menu(ui: &mut Ui, tab: &mut Tab, actions: &mut Vec<Action>) {
     let button = icon_response(ui, Icon::View, true, t("檢視與排序"));
     egui::Popup::menu(&button).show(|ui| {
-        let choice = |ui: &mut Ui, selected: bool, label: String, shortcut: &str| {
+        let choice = |ui: &mut Ui, selected: bool, label: String, shortcut: String| {
             let button = egui::Button::selectable(selected, label).shortcut_text(shortcut);
             ui.add(button).clicked()
         };
         for (view, label, shortcut) in [
-            (View::Details, "詳細清單", "Ctrl+1"),
-            (View::Grid, "中圖示", "Ctrl+2"),
-            (View::Large, "大圖示", "Ctrl+3"),
+            (View::Details, "詳細清單", Shortcut::Details),
+            (View::Grid, "中圖示", Shortcut::Grid),
+            (View::Large, "大圖示", Shortcut::Large),
         ] {
-            if choice(ui, tab.view == view, t(label).to_owned(), shortcut) {
+            if choice(ui, tab.view == view, t(label).to_owned(), hint(shortcut)) {
                 tab.view = view;
                 tab.scroll_to_cursor = true;
                 ui.close();
@@ -98,14 +109,19 @@ fn view_menu(ui: &mut Ui, tab: &mut Tab, actions: &mut Vec<Action>) {
                 (true, true) => " ↑",
                 (true, false) => " ↓",
             };
-            if choice(ui, tab.sort_key == key, format!("{}{arrow}", t(label)), "") {
+            if choice(
+                ui,
+                tab.sort_key == key,
+                format!("{}{arrow}", t(label)),
+                String::new(),
+            ) {
                 tab.set_sort(key);
                 ui.close();
             }
         }
         ui.separator();
         if ui
-            .add(egui::Button::new(t("預覽窗格")).shortcut_text("Alt+P"))
+            .add(egui::Button::new(t("預覽窗格")).shortcut_text(hint(Shortcut::Preview)))
             .clicked()
         {
             actions.push(Action::TogglePreview);
@@ -120,27 +136,34 @@ fn shortcut_list(ui: &mut Ui) {
         .num_columns(2)
         .spacing(vec2(24.0, 3.0))
         .show(ui, |ui| {
-            for (action, keys) in [
-                ("新增／關閉頁籤", "Ctrl+T／Ctrl+W"),
-                ("放大／還原窗格", "雙擊頁籤"),
-                ("上一頁／下一頁", "Alt+←／Alt+→"),
-                ("上一層", "Alt+↑"),
-                ("重新整理", "F5"),
-                ("輸入路徑", "Ctrl+L"),
-                ("篩選", "Ctrl+F"),
-                ("詳細清單／中圖示／大圖示", "Ctrl+1／2／3"),
-                ("側邊欄", "Ctrl+B"),
-                ("預覽窗格", "Alt+P"),
-                ("加到最愛", "Ctrl+D"),
-                ("顯示隱藏項目", "Ctrl+H"),
-                ("複製／剪下／貼上", "Ctrl+C／X／V"),
-                ("刪除／永久刪除", "Delete／Shift+Delete"),
-                ("重新命名", "F2"),
-                ("新增資料夾", "Ctrl+Shift+N"),
-                ("全選／取消選取", "Ctrl+A／Esc"),
+            use Shortcut::*;
+            for (action, shortcuts) in [
+                ("新增／關閉頁籤", &[NewTab, CloseTab][..]),
+                ("放大／還原窗格", &[]),
+                ("上一頁／下一頁", &[Back, Forward]),
+                ("上一層", &[Up]),
+                ("重新整理", &[Refresh]),
+                ("輸入路徑", &[EditPath]),
+                ("篩選", &[Filter]),
+                ("詳細清單／中圖示／大圖示", &[Details, Grid, Large]),
+                ("側邊欄", &[Sidebar]),
+                ("預覽窗格", &[Preview]),
+                ("加到最愛", &[Favorite]),
+                ("顯示隱藏項目", &[ShowHidden]),
+                ("複製／剪下／貼上", &[Copy, Cut, Paste]),
+                ("刪除／永久刪除", &[Delete, DeletePermanently]),
+                ("重新命名", &[Rename]),
+                ("新增資料夾", &[NewFolder]),
+                ("全選／取消選取", &[SelectAll]),
             ] {
                 ui.label(t(action));
-                ui.weak(t(keys));
+                let mut keys: Vec<String> = shortcuts.iter().map(|&s| hint(s)).collect();
+                match shortcuts {
+                    [] => keys.push(t("雙擊頁籤").to_owned()),
+                    [SelectAll] => keys.push("Esc".to_owned()),
+                    _ => {}
+                }
+                ui.weak(keys.join("／"));
                 ui.end_row();
             }
         });
@@ -148,7 +171,7 @@ fn shortcut_list(ui: &mut Ui) {
 /// 即時篩選：未開啟時是放大鏡按鈕。
 fn filter(ui: &mut Ui, tab: &mut Tab, show_hidden: bool) {
     let Some(text) = tab.filter.as_mut() else {
-        if icon_button(ui, Icon::Search, true, t("篩選 (Ctrl+F)")) {
+        if icon_button(ui, Icon::Search, true, &tip(t("篩選"), Shortcut::Filter)) {
             tab.open_filter();
         }
         return;

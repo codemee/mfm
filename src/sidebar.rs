@@ -12,7 +12,7 @@ use eframe::egui::{
 use crate::dnd::Zone;
 use crate::fs::{self, Folder};
 use crate::i18n::t;
-use crate::platform;
+use crate::platform::{self, Shortcut};
 use crate::views::{self, Action, Icons};
 
 const ROW_HEIGHT: f32 = 24.0;
@@ -298,7 +298,10 @@ impl Sidebar {
             let mut extra = None;
             let out = show_row(ui, "quick", row, current, zones, |ui| {
                 if ui
-                    .add(egui::Button::new(t("加到最愛")).shortcut_text("Ctrl+D"))
+                    .add(
+                        egui::Button::new(t("加到最愛"))
+                            .shortcut_text(platform::hint(Shortcut::Favorite)),
+                    )
                     .clicked()
                 {
                     extra = Some(Action::AddFavorite(path.clone()));
@@ -401,7 +404,10 @@ impl Sidebar {
         let mut add_favorite = false;
         let out = show_row(ui, "tree", row, current, zones, |ui| {
             if ui
-                .add(egui::Button::new(t("加到最愛")).shortcut_text("Ctrl+D"))
+                .add(
+                    egui::Button::new(t("加到最愛"))
+                        .shortcut_text(platform::hint(Shortcut::Favorite)),
+                )
                 .clicked()
             {
                 add_favorite = true;
@@ -550,7 +556,11 @@ fn show_row(
         .on_hover_text(path.display().to_string())
         .context_menu(|ui| {
             if ui
-                .add(egui::Button::new(t("在新頁籤開啟")).shortcut_text(t("Ctrl+點擊")))
+                .add(egui::Button::new(t("在新頁籤開啟")).shortcut_text(format!(
+                    "{}{}",
+                    platform::COMMAND_PREFIX,
+                    t("點擊")
+                )))
                 .clicked()
             {
                 out.action = Some(Action::OpenInNewTab(path.clone()));

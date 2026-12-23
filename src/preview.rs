@@ -13,7 +13,7 @@ use eframe::egui::{self, Color32, FontId, Rect, TextureHandle, Ui, pos2, vec2};
 use crate::feditor::{self, scheme::Role, syntax};
 use crate::fs::{self, Entry};
 use crate::i18n::{fill, t};
-use crate::platform;
+use crate::platform::{self, Shortcut, tip};
 use crate::settings::Prefs;
 use crate::tab::Tab;
 use crate::theme::{Icon, icon_button};
@@ -338,7 +338,12 @@ impl Preview {
         ui.horizontal(|ui| {
             ui.weak(t("預覽"));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                close = icon_button(ui, Icon::Close, true, t("關閉預覽窗格 (Alt+P)"));
+                close = icon_button(
+                    ui,
+                    Icon::Close,
+                    true,
+                    &tip(t("關閉預覽窗格"), Shortcut::Preview),
+                );
                 self.background_menu(ui);
             });
         });

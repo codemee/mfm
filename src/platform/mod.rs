@@ -2,6 +2,9 @@
 
 use std::path::PathBuf;
 
+mod keys;
+pub use keys::{COMMAND_PREFIX, Shortcut, hint, pressed, tip};
+
 /// 要顯示右鍵功能表的對象。
 pub enum MenuTarget {
     /// 同一個資料夾裡的一或多個項目。
@@ -15,7 +18,12 @@ mod windows;
 #[cfg(windows)]
 pub use self::windows::*;
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+mod macos;
+#[cfg(target_os = "macos")]
+pub use self::macos::*;
+
+#[cfg(not(any(windows, target_os = "macos")))]
 mod other;
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 pub use self::other::*;

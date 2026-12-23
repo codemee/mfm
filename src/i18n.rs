@@ -90,17 +90,11 @@ const ENGLISH: &[(&str, &str)] = &[
     ("雙擊", "Double-click"),
     ("關閉頁籤", "Close tab"),
     ("新增資料夾", "New folder"),
-    ("新增頁籤 (Ctrl+T)", "New tab (Ctrl+T)"),
+    ("新增頁籤", "New tab"),
     ("無法建立資料夾：{error}", "Cannot create folder: {error}"),
     // 工具列與設定
-    (
-        "顯示／隱藏資料夾樹 (Ctrl+B)",
-        "Show / hide folder tree (Ctrl+B)",
-    ),
-    (
-        "顯示／隱藏預覽窗格 (Alt+P)",
-        "Show / hide preview pane (Alt+P)",
-    ),
+    ("顯示／隱藏資料夾樹", "Show / hide folder tree"),
+    ("顯示／隱藏預覽窗格", "Show / hide preview pane"),
     (
         "設定（語言、外觀、配色）",
         "Settings (language, appearance, colors)",
@@ -132,7 +126,7 @@ const ENGLISH: &[(&str, &str)] = &[
     ("語法資料夾", "Syntax folder"),
     // 預覽
     ("預覽", "Preview"),
-    ("關閉預覽窗格 (Alt+P)", "Close preview pane (Alt+P)"),
+    ("關閉預覽窗格", "Close preview pane"),
     ("選取項目即可預覽", "Select an item to preview"),
     ("已選取 {count} 個項目", "{count} items selected"),
     ("底色", "Background"),
@@ -157,7 +151,7 @@ const ENGLISH: &[(&str, &str)] = &[
     ("下移", "Move down"),
     ("從最愛移除", "Remove from favorites"),
     ("在新頁籤開啟", "Open in new tab"),
-    ("Ctrl+點擊", "Ctrl+click"),
+    ("點擊", "click"),
     // 清單
     ("資料夾", "Folder"),
     ("檔案", "File"),
@@ -166,10 +160,8 @@ const ENGLISH: &[(&str, &str)] = &[
     ("類型", "Type"),
     ("大小", "Size"),
     // 路徑列
-    ("上一頁 (Alt+←)", "Back (Alt+←)"),
-    ("下一頁 (Alt+→)", "Forward (Alt+→)"),
-    ("上一層 (Alt+↑)", "Up (Alt+↑)"),
-    ("重新整理 (F5)", "Refresh (F5)"),
+    ("上一頁", "Back"),
+    ("下一頁", "Forward"),
     ("檢視與排序", "View and sort"),
     ("詳細清單", "Details"),
     ("中圖示", "Medium icons"),
@@ -194,7 +186,6 @@ const ENGLISH: &[(&str, &str)] = &[
     ("刪除／永久刪除", "Delete / delete permanently"),
     ("重新命名", "Rename"),
     ("全選／取消選取", "Select all / none"),
-    ("篩選 (Ctrl+F)", "Filter (Ctrl+F)"),
     ("篩選…", "Filter…"),
     ("取消篩選 (Esc)", "Clear filter (Esc)"),
 ];

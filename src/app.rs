@@ -14,7 +14,7 @@ use crate::config::Config;
 use crate::dnd::{self, Effect, Zone};
 use crate::i18n::{fill, t};
 use crate::layout;
-use crate::platform::{self, ContextMenu, MenuTarget};
+use crate::platform::{self, ContextMenu, MenuTarget, Shortcut, tip};
 use crate::preview::Preview;
 use crate::settings::{self, Prefs};
 use crate::sidebar::Sidebar;
@@ -202,7 +202,7 @@ impl TabViewer for Viewer<'_> {
             }
             clicked
         };
-        if item(ui, t("加到最愛"), "Ctrl+D") {
+        if item(ui, t("加到最愛"), &platform::hint(Shortcut::Favorite)) {
             self.actions.push(Action::AddFavorite(folder.clone()));
         }
         if item(ui, t("複製頁籤"), "") {
@@ -219,7 +219,7 @@ impl TabViewer for Viewer<'_> {
         if item(ui, t("放大／還原窗格"), t("雙擊")) {
             self.layout.push(LayoutCommand::ToggleZoom(path));
         }
-        if item(ui, t("關閉頁籤"), "Ctrl+W") {
+        if item(ui, t("關閉頁籤"), &platform::hint(Shortcut::CloseTab)) {
             self.layout.push(LayoutCommand::Close(tab.id));
         }
     }
@@ -556,17 +556,17 @@ impl App {
                 i.modifiers.shift && !i.modifiers.command,
             )
         });
-        let pressed = |modifiers, key| ctx.input_mut(|i| i.consume_key(modifiers, key));
+        let pressed = |shortcut| platform::pressed(ctx, shortcut);
         if paste {
             self.paste(ctx);
         }
-        if pressed(Modifiers::COMMAND | Modifiers::SHIFT, Key::N) {
+        if pressed(Shortcut::NewFolder) {
             self.new_folder(ctx);
         }
         // Windows 上 Shift+Delete 會以「剪下」事件送達，代表永久刪除
-        let permanent = cut && shift;
-        let delete = pressed(Modifiers::NONE, Key::Delete) || permanent;
-        let rename = pressed(Modifiers::NONE, Key::F2);
+        let permanent = pressed(Shortcut::DeletePermanently) || (cut && shift);
+        let delete = pressed(Shortcut::Delete) || permanent;
+        let rename = pressed(Shortcut::Rename);
         let done = self.changed(ctx);
         let Some(tab) = self.active_tab() else {
             return;
@@ -597,17 +597,18 @@ impl App {
             return;
         }
         self.file_shortcuts(ctx, paste);
+        let shortcut = |shortcut| platform::pressed(ctx, shortcut);
         let pressed = |modifiers, key| ctx.input_mut(|i| i.consume_key(modifiers, key));
-        if pressed(Modifiers::COMMAND, Key::H) {
+        if shortcut(Shortcut::ShowHidden) {
             self.show_hidden = !self.show_hidden;
         }
-        if pressed(Modifiers::ALT, Key::P) {
+        if shortcut(Shortcut::Preview) {
             self.show_preview = !self.show_preview;
         }
-        if pressed(Modifiers::COMMAND, Key::B) {
+        if shortcut(Shortcut::Sidebar) {
             self.show_sidebar = !self.show_sidebar;
         }
-        if pressed(Modifiers::COMMAND, Key::D)
+        if shortcut(Shortcut::Favorite)
             && let Some(folder) = self.active_tab().map(|t| t.path.clone())
         {
             self.sidebar.add_favorite(folder);
@@ -616,11 +617,11 @@ impl App {
             return;
         };
         let show_hidden = self.show_hidden;
-        if pressed(Modifiers::COMMAND, Key::T) {
+        if shortcut(Shortcut::NewTab) {
             self.apply_layout(LayoutCommand::Add(leaf));
             return;
         }
-        if pressed(Modifiers::COMMAND, Key::W) {
+        if shortcut(Shortcut::CloseTab) {
             if let Ok(l) = self.dock.leaf(leaf) {
                 let tab = l.active;
                 self.dock.remove_tab((leaf, tab).into());
@@ -630,29 +631,29 @@ impl App {
         let Some(tab) = self.active_tab() else {
             return;
         };
-        if pressed(Modifiers::ALT, Key::ArrowLeft) || pressed(Modifiers::NONE, Key::Backspace) {
+        if shortcut(Shortcut::Back) {
             tab.go_back();
-        } else if pressed(Modifiers::ALT, Key::ArrowRight) {
+        } else if shortcut(Shortcut::Forward) {
             tab.go_forward();
-        } else if pressed(Modifiers::ALT, Key::ArrowUp) {
+        } else if shortcut(Shortcut::Up) {
             tab.go_up();
-        } else if pressed(Modifiers::NONE, Key::F5) {
+        } else if shortcut(Shortcut::Refresh) {
             tab.reload(ctx);
-        } else if pressed(Modifiers::COMMAND, Key::L) {
+        } else if shortcut(Shortcut::EditPath) {
             tab.path_edit = Some(tab.path.display().to_string());
             tab.focus_path_edit = true;
-        } else if pressed(Modifiers::COMMAND, Key::Num1) {
+        } else if shortcut(Shortcut::Details) {
             tab.view = View::Details;
             tab.scroll_to_cursor = true;
-        } else if pressed(Modifiers::COMMAND, Key::Num2) {
+        } else if shortcut(Shortcut::Grid) {
             tab.view = View::Grid;
             tab.scroll_to_cursor = true;
-        } else if pressed(Modifiers::COMMAND, Key::Num3) {
+        } else if shortcut(Shortcut::Large) {
             tab.view = View::Large;
             tab.scroll_to_cursor = true;
-        } else if pressed(Modifiers::COMMAND, Key::F) {
+        } else if shortcut(Shortcut::Filter) {
             tab.open_filter();
-        } else if pressed(Modifiers::COMMAND, Key::A) {
+        } else if shortcut(Shortcut::SelectAll) {
             tab.selected = tab
                 .visible(show_hidden)
                 .into_iter()
@@ -681,7 +682,7 @@ impl App {
             tab.move_cursor(&tab.visible(show_hidden), 1, false);
         } else if tab.view != View::Details && pressed(Modifiers::NONE, Key::ArrowLeft) {
             tab.move_cursor(&tab.visible(show_hidden), -1, false);
-        } else if pressed(Modifiers::NONE, Key::Enter)
+        } else if shortcut(Shortcut::Open)
             && let [path] = tab.selection().as_slice()
         {
             let path = path.clone();
@@ -713,12 +714,13 @@ impl App {
                         chrome::drag_area(ui, bar);
                         chrome::app_icon(ui);
                     }
-                    let tip = t("顯示／隱藏資料夾樹 (Ctrl+B)");
-                    if chrome::button(ui, chrome::Icon::Tree, tip, self.show_sidebar).clicked() {
+                    let hint = tip(t("顯示／隱藏資料夾樹"), Shortcut::Sidebar);
+                    if chrome::button(ui, chrome::Icon::Tree, &hint, self.show_sidebar).clicked() {
                         self.show_sidebar = !self.show_sidebar;
                     }
-                    let tip = t("顯示／隱藏預覽窗格 (Alt+P)");
-                    if chrome::button(ui, chrome::Icon::Preview, tip, self.show_preview).clicked() {
+                    let hint = tip(t("顯示／隱藏預覽窗格"), Shortcut::Preview);
+                    if chrome::button(ui, chrome::Icon::Preview, &hint, self.show_preview).clicked()
+                    {
                         self.show_preview = !self.show_preview;
                     }
                     let layout = egui::Layout::right_to_left(egui::Align::Center);
@@ -727,8 +729,8 @@ impl App {
                             chrome::caption_buttons(ui);
                             chrome::separator(ui);
                         }
-                        let tip = t("設定（語言、外觀、配色）");
-                        let more = chrome::button(ui, chrome::Icon::More, tip, self.settings_open);
+                        let hint = t("設定（語言、外觀、配色）");
+                        let more = chrome::button(ui, chrome::Icon::More, hint, self.settings_open);
                         if more.clicked() {
                             self.settings_open = !self.settings_open;
                             if self.settings_open {
@@ -923,7 +925,7 @@ impl eframe::App for App {
             egui_dock::AllowedSplits::All
         };
         // 版面切換與讀檔會產生新的 `DockState`，內建文字每次都要設定
-        self.dock.translations.accessibility.add_button = t("新增頁籤 (Ctrl+T)").into();
+        self.dock.translations.accessibility.add_button = tip(t("新增頁籤"), Shortcut::NewTab);
         // 根 `Ui` 沒有底色，用 CentralPanel 鋪滿主題背景
         egui::CentralPanel::default()
             .frame(
