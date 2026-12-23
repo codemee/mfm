@@ -1,48 +1,101 @@
-//! 扁平簡潔的淺色／深色主題（跟隨系統），以及工具列的線條圖示。
+//! 扁平簡潔的淺色／深色主題，以及路徑列的線條圖示。
 
-use eframe::egui::{self, Color32, CornerRadius, Pos2, Sense, Stroke, Theme, Ui, vec2};
+use eframe::egui::{self, Color32, CornerRadius, Pos2, Sense, Stroke, Theme, Ui, Visuals, vec2};
 
-pub fn apply(ctx: &egui::Context) {
-    for theme in [Theme::Light, Theme::Dark] {
+use crate::feditor::scheme::{Role, Scheme};
+
+/// 套用主題。淺色沒有指定配色時用 mfm 原本的扁平淺灰；深色一律由配色決定（預設 EVA）。
+pub fn apply(ctx: &egui::Context, light: Option<&Scheme>, dark: &Scheme) {
+    for (theme, scheme) in [(Theme::Light, light), (Theme::Dark, Some(dark))] {
         ctx.style_mut_of(theme, |style| {
-            let dark = theme == Theme::Dark;
-            let gray = |light: u8, night: u8| Color32::from_gray(if dark { night } else { light });
-            let accent = if dark {
-                Color32::from_rgb(52, 84, 128)
-            } else {
-                Color32::from_rgb(206, 228, 252)
+            style.visuals = match scheme {
+                Some(scheme) => visuals_for(scheme),
+                None => default_light(),
             };
-            let v = &mut style.visuals;
-            v.panel_fill = gray(250, 30);
-            v.window_fill = gray(253, 36);
-            v.extreme_bg_color = gray(255, 24);
-            v.faint_bg_color = gray(245, 36);
-            v.selection.bg_fill = accent;
-            v.selection.stroke = Stroke::new(1.0, gray(20, 240));
-            v.popup_shadow = egui::Shadow::NONE;
-            v.window_shadow = egui::Shadow::NONE;
-            for w in [
-                &mut v.widgets.noninteractive,
-                &mut v.widgets.inactive,
-                &mut v.widgets.hovered,
-                &mut v.widgets.active,
-                &mut v.widgets.open,
-            ] {
-                w.corner_radius = CornerRadius::same(5);
-                w.bg_stroke = Stroke::NONE;
-                w.expansion = 0.0;
-            }
-            v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, gray(228, 52));
-            v.widgets.inactive.weak_bg_fill = Color32::TRANSPARENT;
-            v.widgets.hovered.weak_bg_fill = gray(234, 52);
-            v.widgets.active.weak_bg_fill = gray(222, 64);
+            flatten(&mut style.visuals);
             style.spacing.item_spacing = vec2(6.0, 4.0);
             style.spacing.button_padding = vec2(6.0, 3.0);
             style.interaction.selectable_labels = false;
         });
     }
+    ctx.request_repaint();
 }
 
+/// mfm 的強調色放在 `hyperlink_color`。
+fn default_light() -> Visuals {
+    let gray = Color32::from_gray;
+    let mut v = Visuals::light();
+    v.panel_fill = gray(250);
+    v.window_fill = gray(253);
+    v.extreme_bg_color = gray(255);
+    v.faint_bg_color = gray(245);
+    v.selection.bg_fill = Color32::from_rgb(206, 228, 252);
+    v.selection.stroke = Stroke::new(1.0, gray(20));
+    v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, gray(228));
+    v.widgets.hovered.weak_bg_fill = gray(234);
+    v.widgets.active.weak_bg_fill = gray(222);
+    v
+}
+
+/// 配色轉成 egui 的顏色（對應方式和 FEditor 相同）。
+fn visuals_for(s: &Scheme) -> Visuals {
+    use Role::*;
+    let mut v = if s.dark {
+        Visuals::dark()
+    } else {
+        Visuals::light()
+    };
+    v.panel_fill = s.get(PanelBg);
+    v.window_fill = s.get(PopupBg);
+    v.window_stroke.color = s.get(Line);
+    v.extreme_bg_color = s.get(EditorBg);
+    v.faint_bg_color = s.get(FaintBg);
+    v.hyperlink_color = s.get(Accent);
+    v.warn_fg_color = s.get(Warning);
+    v.error_fg_color = s.get(Error);
+    v.weak_text_color = Some(s.get(TextWeak));
+    v.selection.bg_fill = s.get(Selection);
+    v.selection.stroke.color = s.get(Accent);
+    v.text_cursor.stroke.color = s.get(Cursor);
+
+    let w = &mut v.widgets;
+    w.noninteractive.bg_fill = s.get(PanelBg);
+    w.noninteractive.weak_bg_fill = s.get(PanelBg);
+    w.noninteractive.bg_stroke = Stroke::new(1.0, s.get(Line));
+    w.noninteractive.fg_stroke.color = s.get(Text);
+    w.inactive.bg_fill = s.get(Button);
+    w.inactive.fg_stroke.color = s.get(Text);
+    w.hovered.bg_fill = s.get(ButtonHover);
+    w.hovered.weak_bg_fill = s.get(ButtonHover);
+    w.hovered.fg_stroke.color = s.get(TextStrong);
+    w.active.bg_fill = s.get(ButtonActive);
+    w.active.weak_bg_fill = s.get(ButtonActive);
+    w.active.fg_stroke.color = s.get(TextStrong);
+    w.open.bg_fill = s.get(ButtonHover);
+    w.open.weak_bg_fill = s.get(ButtonHover);
+    w.open.fg_stroke.color = s.get(TextStrong);
+    v
+}
+
+/// 扁平外觀：圓角、不畫外框與陰影。
+fn flatten(v: &mut Visuals) {
+    v.popup_shadow = egui::Shadow::NONE;
+    v.window_shadow = egui::Shadow::NONE;
+    let line = v.widgets.noninteractive.bg_stroke;
+    for w in [
+        &mut v.widgets.noninteractive,
+        &mut v.widgets.inactive,
+        &mut v.widgets.hovered,
+        &mut v.widgets.active,
+        &mut v.widgets.open,
+    ] {
+        w.corner_radius = CornerRadius::same(5);
+        w.bg_stroke = Stroke::NONE;
+        w.expansion = 0.0;
+    }
+    v.widgets.noninteractive.bg_stroke = line;
+    v.widgets.inactive.weak_bg_fill = Color32::TRANSPARENT;
+}
 #[derive(Clone, Copy)]
 pub enum Icon {
     Back,
@@ -51,9 +104,7 @@ pub enum Icon {
     Refresh,
     Search,
     Close,
-    Sidebar,
     View,
-    Preview,
 }
 
 impl Icon {
@@ -106,26 +157,6 @@ impl Icon {
                     ]
                 })
                 .collect(),
-            Icon::Preview => vec![
-                vec![
-                    (3.0, 4.0),
-                    (21.0, 4.0),
-                    (21.0, 20.0),
-                    (3.0, 20.0),
-                    (3.0, 4.0),
-                ],
-                vec![(15.0, 4.0), (15.0, 20.0)],
-            ],
-            Icon::Sidebar => vec![
-                vec![
-                    (3.0, 4.0),
-                    (21.0, 4.0),
-                    (21.0, 20.0),
-                    (3.0, 20.0),
-                    (3.0, 4.0),
-                ],
-                vec![(9.0, 4.0), (9.0, 20.0)],
-            ],
         }
     }
 }

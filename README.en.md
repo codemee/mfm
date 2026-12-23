@@ -1,0 +1,199 @@
+# mfm: a multi-pane file manager
+
+[繁體中文](README.md) ｜ [Technical notes](docs/architecture.en.md)
+
+A desktop replacement for File Explorer: split panes any way you like, keep multiple tabs in each pane, rearrange them by dragging, and still use the native right-click menu.
+
+![mfm main window](docs/images/main.en.png)
+
+> **Windows** only for now. The macOS version is not finished.
+
+## Installation
+
+There are no prebuilt binaries yet, so you need to build it.
+
+1. Install Rust (latest stable) and the Visual Studio Build Tools (C++):
+   ```powershell
+   scoop install rustup
+   ```
+2. Clone and build:
+   ```powershell
+   git clone https://github.com/codemee/mfm.git
+   cd mfm
+   cargo build --release
+   ```
+3. Run `target\release\mfm.exe`. Pass a folder to open it in an extra tab:
+   ```powershell
+   .\target\release\mfm.exe D:\Photos
+   ```
+
+## Toolbar
+
+The title bar doubles as the toolbar. Drag an empty spot to move the window; double-click to maximize or restore.
+
+| Button | Does | Key |
+|:-:|---|---|
+| ![folder tree](docs/images/icon-tree.png) | Show or hide the sidebar | `Ctrl+B` |
+| ![preview](docs/images/icon-preview.png) | Show or hide the preview pane | `Alt+P` |
+| ![more](docs/images/icon-more.png) | Interface language, appearance and colors | |
+
+## Panes and tabs
+
+| To | Do this |
+|---|---|
+| Open a tab | ![add](docs/images/icon-add.png) on the tab bar, or `Ctrl+T` |
+| Close a tab | × on the tab, or `Ctrl+W` |
+| Split a pane | Drag a tab to the top, bottom, left or right of a pane; the new area is highlighted before you release |
+| Merge into another pane | Drag a tab to the other pane's tab bar or center |
+| Resize panes | Drag the separator |
+| Zoom a pane / restore | Double-click its tab |
+
+- Right-click a tab to add to favorites, duplicate, split right or down, zoom, or close.
+- The active pane has an outline; keyboard shortcuts act on it.
+- Layout, tabs and window size are saved and restored.
+
+## Browsing
+
+| Button | Does | Key |
+|:-:|---|---|
+| ![back](docs/images/icon-back.png) | Back | `Alt+←`, `Backspace` |
+| ![forward](docs/images/icon-forward.png) | Forward | `Alt+→` |
+| ![up](docs/images/icon-up.png) | Up one level | `Alt+↑` |
+| ![refresh](docs/images/icon-refresh.png) | Refresh | `F5` |
+
+- Click any part of the path to jump there; click the empty part (or press `Ctrl+L`) to type a path.
+- Double-click to open; `Ctrl`+double-click or middle-click a folder to open it in a new tab.
+- Folders update automatically when their contents change.
+
+## Selecting
+
+| To | Do this |
+|---|---|
+| Select several items with a box | Drag from an empty spot |
+| Box-select and keep the current selection | Hold `Ctrl` or `Shift` while dragging |
+| Select all / none | `Ctrl+A` / `Esc` |
+
+## Views and sorting
+
+Press ![view](docs/images/icon-view.png) to choose the view and sort order. In the details list you can also click a column header. Each tab remembers its own.
+
+| View | Key |
+|---|---|
+| Details | `Ctrl+1` |
+| Medium icons | `Ctrl+2` |
+| Large icons | `Ctrl+3` |
+
+"All shortcuts" in the same menu lists every key.
+
+## Instant filter
+
+![instant filter](docs/images/filter.png)
+
+- Press ![filter](docs/images/icon-search.png) or `Ctrl+F` and type to filter the current folder (subfolders are not searched).
+- With several words separated by spaces, all must match; case is ignored.
+- `Enter` selects the first match, `Esc` clears the filter.
+- Items filtered out are deselected, so deleting never touches files you cannot see.
+
+## Sidebar
+
+| Section | Contents |
+|---|---|
+| Quick access | The same folders as File Explorer's Quick access |
+| Favorites | Folders you pick |
+| This PC | Drives and the folder tree |
+
+| To | Do this |
+|---|---|
+| Show a folder in the active pane | Click it |
+| Open in a new tab | `Ctrl`+click, middle-click, or the context menu |
+| Expand the folder tree | Click the arrow or double-click |
+| Add a favorite | Drag a folder onto Favorites, press `Ctrl+D`, or use the context menu |
+| Reorder or remove favorites | Right-click the favorite |
+
+## Preview pane
+
+| Selection | Shows |
+|---|---|
+| Image | Large view |
+| Text file | The first 64 KB (UTF-8, UTF-16, Big5), with syntax highlighting for code |
+| Video, PDF, etc. | System thumbnail |
+| Folder or several items | File count and total size, including subfolders |
+
+- "Background" at the top right offers follow scheme, white, gray, black or checkerboard, handy for transparent images.
+- Cloud files that are not downloaded yet show only an icon; selecting them does not download them.
+
+## Language, appearance and colors
+
+![settings panel](docs/images/settings.en.png)
+
+| Setting | Options |
+|---|---|
+| Language | Follow system, 中文, English |
+| Appearance | Follow system, light, dark |
+| Light / dark scheme | Built-in and custom schemes (dark defaults to EVA) |
+| Use FEditor's schemes | With [FEditor](https://github.com/codemee/feditor) installed, use the schemes chosen there |
+
+### Custom syntax and color schemes
+
+FEditor is not required. The file formats are the same as FEditor's; "Syntax folder" and "Themes folder" in the panel open the locations.
+
+| Kind | Location |
+|---|---|
+| Syntax | `%APPDATA%\mfm\config\syntax\*.conf` |
+| Schemes | `%APPDATA%\mfm\config\themes\*.conf` |
+
+Syntax file example:
+
+```ini
+name = Test
+extensions = mfmtest
+keywords = hello world
+```
+
+Scheme file example (colors you leave out keep their defaults):
+
+```ini
+name = My dark
+mode = dark
+editor_bg = #10243a
+text = #e8f0ff
+syn_keyword = #ffb454
+```
+
+- With FEditor installed, its custom language files are loaded too; for the same extension mfm's file wins.
+- A file with a format error is skipped entirely, currently without an error message.
+- Restart mfm to apply changes.
+
+## File operations
+
+Right-clicking a file opens **the system's own context menu**, including "Send to", "Open with" and third-party entries such as archivers. Right-clicking empty space gives the folder menu (including "New"). `Shift`+right-click shows more entries.
+
+| Action | Key |
+|---|---|
+| Copy / cut / paste (works with File Explorer) | `Ctrl+C` / `Ctrl+X` / `Ctrl+V` |
+| Move to Recycle Bin | `Delete` |
+| Delete permanently | `Shift+Delete` |
+| Rename | `F2` |
+| New folder | `Ctrl+Shift+N` |
+| Show hidden items | `Ctrl+H` |
+
+### Drag and drop
+
+Drop onto another pane, a folder, a tab, the path bar or the sidebar, or drag to and from File Explorer and other programs.
+
+| Situation | Result |
+|---|---|
+| Same drive | Move |
+| Different drive | Copy |
+| Holding `Ctrl` | Copy |
+| Holding `Shift` | Move |
+
+## Known limitations
+
+- The context menu is the classic one (Windows 11's "Show more options"); the system offers no way to embed the compact menu.
+- Only left-button dragging is supported.
+- No recursive search, and no browsing of FTP or archive contents.
+
+## License
+
+[GPL-3.0-or-later](LICENSE)

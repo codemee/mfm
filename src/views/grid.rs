@@ -10,13 +10,10 @@ use eframe::egui::{
     vec2,
 };
 
-use super::{Action, Icons, background_input, details, item_input};
+use super::{Action, Icons, background_input, details, item_input, marquee};
 use crate::dnd::Zone;
-use crate::tab::Tab;
+use crate::tab::{Tab, View};
 use crate::thumbs::Thumbs;
-
-const CELL: egui::Vec2 = vec2(112.0, 132.0);
-const THUMB: f32 = 84.0;
 
 #[allow(clippy::too_many_arguments)]
 pub fn show(
@@ -29,15 +26,23 @@ pub fn show(
     actions: &mut Vec<Action>,
     zones: &mut Vec<Zone>,
 ) {
+    let (cell, thumb) = if tab.view == View::Large {
+        (vec2(208.0, 232.0), 184.0)
+    } else {
+        (vec2(112.0, 132.0), 84.0)
+    };
     let visible = tab.visible(show_hidden);
     let modifiers = ui.input(|i| i.modifiers);
     let area = ui.available_rect_before_wrap();
     let background = ui.interact(
         area,
         ui.scope_id().with(("background", tab.id)),
-        Sense::click(),
+        Sense::click_and_drag(),
     );
-    let columns = ((area.width() / CELL.x) as usize).max(1);
+    let press = ui.input(|i| i.pointer.press_origin());
+    let mut start_marquee = background.drag_started_by(egui::PointerButton::Primary);
+    let mut top = area.top();
+    let columns = ((area.width() / cell.x) as usize).max(1);
     tab.columns = columns;
     let rows = visible.len().div_ceil(columns);
     let cursor_row = tab
@@ -53,7 +58,7 @@ pub fn show(
     if cursor_row.is_some() || !tab.is_loading() {
         tab.scroll_to_cursor = false;
     }
-    let pixels = (THUMB * ui.ctx().pixels_per_point()).round() as usize;
+    let pixels = (thumb * ui.ctx().pixels_per_point()).round() as usize;
 
     ui.spacing_mut().item_spacing = egui::Vec2::ZERO;
     egui::ScrollArea::vertical()
@@ -64,11 +69,13 @@ pub fn show(
             drag: DragScroll::Never,
             ..ScrollSource::ALL
         })
-        .show_rows(ui, CELL.y, rows, |ui, range| {
+        .show_rows(ui, cell.y, rows, |ui, range| {
             let origin = ui.cursor().min;
+            top = origin.y - range.start as f32 * cell.y;
+            marquee::auto_scroll(ui, tab, area);
             if let Some(row) = cursor_row {
-                let top = origin.y + (row as f32 - range.start as f32) * CELL.y;
-                ui.scroll_to_rect(Rect::from_min_size(pos2(origin.x, top), CELL), None);
+                let top = origin.y + (row as f32 - range.start as f32) * cell.y;
+                ui.scroll_to_rect(Rect::from_min_size(pos2(origin.x, top), cell), None);
             }
             let clip = area.intersect(ui.clip_rect());
             for (line, row) in range.enumerate() {
@@ -77,8 +84,8 @@ pub fn show(
                         break;
                     };
                     let rect = Rect::from_min_size(
-                        origin + vec2(column as f32 * CELL.x, line as f32 * CELL.y),
-                        CELL,
+                        origin + vec2(column as f32 * cell.x, line as f32 * cell.y),
+                        cell,
                     )
                     .shrink(3.0);
                     let entry = tab.entries[index].clone();
@@ -89,10 +96,7 @@ pub fn show(
                         Sense::click_and_drag(),
                     );
                     if entry.is_dir {
-                        zones.push(Zone {
-                            rect: rect.intersect(clip),
-                            folder: entry.path.clone(),
-                        });
+                        zones.push(Zone::folder(rect.intersect(clip), entry.path.clone()));
                     }
 
                     let visuals = ui.visuals();
@@ -112,15 +116,15 @@ pub fn show(
                     let faded = entry.hidden || cut.contains(&entry.path);
                     let tint = Color32::WHITE.gamma_multiply(if faded { 0.45 } else { 1.0 });
                     let frame = Rect::from_center_size(
-                        pos2(rect.center().x, rect.min.y + 4.0 + THUMB / 2.0),
-                        vec2(THUMB, THUMB),
+                        pos2(rect.center().x, rect.min.y + 4.0 + thumb / 2.0),
+                        vec2(thumb, thumb),
                     );
                     let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
                     if let Some(texture) = thumbs.get(ui.ctx(), &entry.path, entry.modified, pixels)
                     {
                         // 保持長寬比置中；比框小的圖不放大
                         let size = texture.resolution_vec2() / ui.ctx().pixels_per_point();
-                        let size = size * (THUMB / size.x.max(size.y)).min(1.0);
+                        let size = size * (thumb / size.x.max(size.y)).min(1.0);
                         let place = Rect::from_center_size(frame.center(), size);
                         ui.painter().image(texture.id(), place, uv, tint);
                     } else if let Some(icon) = icons.get(ui.ctx(), &entry) {
@@ -128,6 +132,8 @@ pub fn show(
                         ui.painter().image(icon.id(), place, uv, tint);
                     }
 
+                    // 縮圖與名稱以外的留白可以開始框選
+                    let mut handle = frame;
                     let label = Rect::from_min_max(
                         pos2(rect.min.x + 3.0, frame.max.y + 3.0),
                         pos2(rect.max.x - 3.0, rect.max.y),
@@ -156,16 +162,38 @@ pub fn show(
                             ..Default::default()
                         };
                         let galley = ui.painter().layout_job(job);
+                        handle = handle
+                            .union(galley.rect.translate(vec2(label.center().x, label.min.y)));
                         ui.painter()
                             .galley(pos2(label.center().x, label.min.y), galley, color);
                     }
 
-                    item_input(
-                        &response, tab, &visible, index, modifiers, selected, actions,
+                    let on_handle = press.is_some_and(|p| handle.contains(p));
+                    start_marquee |= item_input(
+                        &response, tab, &visible, index, modifiers, selected, on_handle, actions,
                     );
                     response.on_hover_text(&entry.name);
                 }
             }
         });
     background_input(&background, tab, actions);
+    if start_marquee {
+        marquee::begin(ui, tab, top);
+    }
+    if let Some(frame) = marquee::current(ui, tab, top) {
+        let hits: Vec<usize> = visible
+            .iter()
+            .enumerate()
+            .filter(|&(at, _)| {
+                let corner = vec2(
+                    (at % columns) as f32 * cell.x,
+                    (at / columns) as f32 * cell.y,
+                );
+                let place = Rect::from_min_size(pos2(area.left(), 0.0) + corner, cell);
+                place.shrink(10.0).intersects(frame)
+            })
+            .map(|(_, &index)| index)
+            .collect();
+        marquee::apply(ui, tab, frame, top, area, &hits);
+    }
 }

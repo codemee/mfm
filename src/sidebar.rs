@@ -11,14 +11,15 @@ use eframe::egui::{
 
 use crate::dnd::Zone;
 use crate::fs::{self, Folder};
+use crate::i18n::t;
 use crate::platform;
-use crate::theme::{Icon, icon_button};
 use crate::views::{self, Action, Icons};
 
 const ROW_HEIGHT: f32 = 24.0;
 const INDENT: f32 = 14.0;
 /// 磁碟清單與展開中的資料夾多久重讀一次。
 const REFRESH: Duration = Duration::from_secs(5);
+const QUICK_REFRESH: Duration = Duration::from_secs(15);
 
 type Rgba = (usize, usize, Vec<u8>);
 type Info = (PathBuf, Option<(String, Option<Rgba>)>);
@@ -63,6 +64,10 @@ pub struct Sidebar {
     infos: Vec<Receiver<Info>>,
     /// 查詢中的路徑。
     querying: HashSet<PathBuf>,
+    /// 檔案總管「快速存取」的資料夾。
+    quick: Vec<PathBuf>,
+    quick_loading: Option<Receiver<Vec<PathBuf>>>,
+    quick_loaded_at: Option<Instant>,
     expanded: HashSet<PathBuf>,
     nodes: HashMap<PathBuf, Node>,
 }
@@ -103,6 +108,9 @@ impl Sidebar {
             places: HashMap::new(),
             infos: Vec::new(),
             querying: HashSet::new(),
+            quick: Vec::new(),
+            quick_loading: None,
+            quick_loaded_at: None,
             expanded: HashSet::new(),
             nodes: HashMap::new(),
         }
@@ -116,6 +124,7 @@ impl Sidebar {
 
     /// 檔案操作之後呼叫：下次繪製時重讀展開中的資料夾。
     pub fn refresh(&mut self) {
+        self.quick_loaded_at = None;
         for node in self.nodes.values_mut() {
             node.loaded_at = None;
         }
@@ -144,9 +153,30 @@ impl Sidebar {
             self.drives_loading = Some(rx);
             self.drives_loaded_at = Some(Instant::now());
         }
+        if let Some(rx) = &self.quick_loading
+            && let Ok(quick) = rx.try_recv()
+        {
+            self.quick = quick;
+            self.quick_loading = None;
+        }
+        if self.quick_loading.is_none()
+            && self
+                .quick_loaded_at
+                .is_none_or(|t| t.elapsed() >= QUICK_REFRESH)
+        {
+            let (tx, rx) = channel();
+            let ctx = ctx.clone();
+            std::thread::spawn(move || {
+                let _ = tx.send(platform::quick_access());
+                ctx.request_repaint();
+            });
+            self.quick_loading = Some(rx);
+            self.quick_loaded_at = Some(Instant::now());
+        }
         let missing: Vec<PathBuf> = self
             .favorites
             .iter()
+            .chain(&self.quick)
             .filter(|p| !self.places.contains_key(*p))
             .cloned()
             .collect();
@@ -186,7 +216,6 @@ impl Sidebar {
         self.infos.push(rx);
     }
 
-    /// 回傳 `true` 表示按了隱藏側邊欄。
     pub fn show(
         &mut self,
         ui: &mut Ui,
@@ -195,22 +224,31 @@ impl Sidebar {
         icons: &mut Icons,
         actions: &mut Vec<Action>,
         zones: &mut Vec<Zone>,
-    ) -> bool {
+    ) {
         self.poll(ui.ctx());
-        let mut hide = false;
         egui::ScrollArea::vertical()
             .auto_shrink(false)
             .show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 1.0;
-                ui.horizontal(|ui| {
-                    ui.weak("最愛");
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        hide = icon_button(ui, Icon::Sidebar, true, "隱藏側邊欄 (Ctrl+B)");
-                    });
-                });
-                self.favorite_rows(ui, current, icons, actions, zones);
+                ui.weak(t("快速存取"));
+                self.quick_rows(ui, current, icons, actions, zones);
                 ui.add_space(8.0);
-                ui.weak("本機");
+                // 標題、清單下方的提示列都可以放資料夾進來；清單中的列仍然是搬移目標
+                let title = ui.weak(t("最愛"));
+                zones.push(Zone::favorites(title.rect.intersect(ui.clip_rect())));
+                self.favorite_rows(ui, current, icons, actions, zones);
+                let hint = ui.add_sized(
+                    vec2(ui.available_width(), ROW_HEIGHT),
+                    egui::Label::new(
+                        egui::RichText::new(t("＋ 拖曳資料夾到此加入"))
+                            .weak()
+                            .small(),
+                    )
+                    .truncate(),
+                );
+                zones.push(Zone::favorites(hint.rect.intersect(ui.clip_rect())));
+                ui.add_space(8.0);
+                ui.weak(t("本機"));
                 for drive in self.drives.clone() {
                     let place = self.places.get(&drive);
                     let name = place
@@ -231,7 +269,50 @@ impl Sidebar {
                     );
                 }
             });
-        hide
+    }
+
+    fn quick_rows(
+        &mut self,
+        ui: &mut Ui,
+        current: Option<&Path>,
+        icons: &mut Icons,
+        actions: &mut Vec<Action>,
+        zones: &mut Vec<Zone>,
+    ) {
+        for path in &self.quick {
+            let place = self.places.get(path);
+            let name = place
+                .and_then(|p| p.name.clone())
+                .unwrap_or_else(|| fallback_name(path));
+            let icon = place
+                .and_then(|p| p.icon.clone())
+                .or_else(|| icons.folder(ui.ctx()));
+            let row = Row {
+                path,
+                name: &name,
+                icon,
+                depth: 0,
+                expanded: None,
+                faded: false,
+            };
+            let mut extra = None;
+            let out = show_row(ui, "quick", row, current, zones, |ui| {
+                if ui
+                    .add(egui::Button::new(t("加到最愛")).shortcut_text("Ctrl+D"))
+                    .clicked()
+                {
+                    extra = Some(Action::AddFavorite(path.clone()));
+                    ui.close();
+                }
+                // 釘選、取消釘選等由系統的功能表提供
+                if ui.button(t("系統功能表…")).clicked() {
+                    extra = Some(Action::SystemMenu(path.clone()));
+                    ui.close();
+                }
+            });
+            actions.extend(out.action);
+            actions.extend(extra);
+        }
     }
 
     fn favorite_rows(
@@ -265,15 +346,15 @@ impl Sidebar {
                 faded: false,
             };
             let out = show_row(ui, "favorite", row, current, zones, |ui| {
-                if i > 0 && ui.button("上移").clicked() {
+                if i > 0 && ui.button(t("上移")).clicked() {
                     edit = Some(Edit::Swap(i, i - 1));
                     ui.close();
                 }
-                if i + 1 < count && ui.button("下移").clicked() {
+                if i + 1 < count && ui.button(t("下移")).clicked() {
                     edit = Some(Edit::Swap(i, i + 1));
                     ui.close();
                 }
-                if ui.button("從最愛移除").clicked() {
+                if ui.button(t("從最愛移除")).clicked() {
                     edit = Some(Edit::Remove(i));
                     ui.close();
                 }
@@ -319,7 +400,10 @@ impl Sidebar {
         };
         let mut add_favorite = false;
         let out = show_row(ui, "tree", row, current, zones, |ui| {
-            if ui.button("加到最愛").clicked() {
+            if ui
+                .add(egui::Button::new(t("加到最愛")).shortcut_text("Ctrl+D"))
+                .clicked()
+            {
                 add_favorite = true;
                 ui.close();
             }
@@ -409,10 +493,7 @@ fn show_row(
 
     let visible = rect.intersect(ui.clip_rect());
     if visible.is_positive() {
-        zones.push(Zone {
-            rect: visible,
-            folder: row.path.to_path_buf(),
-        });
+        zones.push(Zone::folder(visible, row.path.to_path_buf()));
     }
 
     if ui.is_rect_visible(rect) {
@@ -468,7 +549,10 @@ fn show_row(
     response
         .on_hover_text(path.display().to_string())
         .context_menu(|ui| {
-            if ui.button("在新頁籤開啟").clicked() {
+            if ui
+                .add(egui::Button::new(t("在新頁籤開啟")).shortcut_text(t("Ctrl+點擊")))
+                .clicked()
+            {
                 out.action = Some(Action::OpenInNewTab(path.clone()));
                 ui.close();
             }

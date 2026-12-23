@@ -9,9 +9,10 @@ use eframe::egui::text::{CCursor, CCursorRange};
 use eframe::egui::{self, Align, Layout, Sense, Ui, vec2};
 use egui_extras::{Column, TableBuilder};
 
-use super::{Action, Icons, background_input, item_input};
+use super::{Action, Icons, background_input, item_input, marquee};
 use crate::dnd::Zone;
 use crate::fs::{self, Entry, SortKey};
+use crate::i18n::{fill, t};
 use crate::tab::Tab;
 
 const ROW_HEIGHT: f32 = 24.0;
@@ -42,9 +43,9 @@ pub fn format_size(bytes: u64) -> String {
 pub fn kind(entry: &Entry) -> String {
     let ext = fs::extension(entry);
     match (entry.is_dir, ext.is_empty()) {
-        (true, _) => "資料夾".into(),
-        (false, true) => "檔案".into(),
-        (false, false) => format!("{} 檔案", ext.to_uppercase()),
+        (true, _) => t("資料夾").into(),
+        (false, true) => t("檔案").into(),
+        (false, false) => fill("{extension} 檔案", &[("extension", ext.to_uppercase())]),
     }
 }
 
@@ -101,8 +102,13 @@ pub fn show(
     let background = ui.interact(
         area,
         ui.scope_id().with(("background", tab.id)),
-        Sense::click(),
+        Sense::click_and_drag(),
     );
+    let press = ui.input(|i| i.pointer.press_origin());
+    let pitch = ROW_HEIGHT + ui.spacing().item_spacing.y;
+    // 第一列頂端的螢幕高度，隨捲動改變
+    let mut top = None;
+    let mut start_marquee = background.drag_started_by(egui::PointerButton::Primary);
 
     let cursor_row = tab
         .scroll_to_cursor
@@ -164,19 +170,23 @@ pub fn show(
                         (true, true) => " ↑",
                         (true, false) => " ↓",
                     };
-                    let label = egui::RichText::new(format!("{title}{arrow}")).weak();
+                    let label = egui::RichText::new(format!("{}{arrow}", t(title))).weak();
                     if ui.add(egui::Button::new(label)).clicked() {
                         clicked_header = Some(key);
                     }
                 });
             }
         })
-        .body(|body| {
+        .body(|mut body| {
+            marquee::auto_scroll(body.ui_mut(), tab, clip);
             body.rows(ROW_HEIGHT, visible.len(), |mut row| {
                 let index = visible[row.index()];
                 let entry = tab.entries[index].clone();
                 let selected = tab.selected.contains(&entry.path);
                 row.set_selected(selected);
+                let row_index = row.index();
+                // 這個水平位置以左是圖示與名稱，從這裡拖曳代表搬檔案
+                let mut handle = 0.0;
                 row.col(|ui| {
                     // 剪下中的項目和隱藏項目一樣淡化
                     let faded = entry.hidden || cut.contains(&entry.path);
@@ -191,7 +201,9 @@ pub fn show(
                         rename_editor(ui, tab, &entry, actions);
                     } else {
                         let text = egui::RichText::new(&entry.name);
-                        ui.add(egui::Label::new(if faded { text.weak() } else { text }).truncate());
+                        let text = if faded { text.weak() } else { text };
+                        let label = ui.add(egui::Label::new(text).truncate());
+                        handle = label.rect.max.x + 8.0;
                     }
                 });
                 row.col(|ui| {
@@ -212,13 +224,15 @@ pub fn show(
                 let response = row.response();
                 if entry.is_dir {
                     // 資料夾列本身是放置目標
-                    zones.push(Zone {
-                        rect: response.rect.intersect(clip),
-                        folder: entry.path.clone(),
-                    });
+                    zones.push(Zone::folder(
+                        response.rect.intersect(clip),
+                        entry.path.clone(),
+                    ));
                 }
-                item_input(
-                    &response, tab, &visible, index, modifiers, selected, actions,
+                top.get_or_insert(response.rect.min.y - row_index as f32 * pitch);
+                let on_handle = press.is_some_and(|p| p.x <= handle);
+                start_marquee |= item_input(
+                    &response, tab, &visible, index, modifiers, selected, on_handle, actions,
                 );
             });
         });
@@ -227,6 +241,17 @@ pub fn show(
         tab.set_sort(key);
     }
     background_input(&background, tab, actions);
+    let top = top.unwrap_or(area.top() + ROW_HEIGHT);
+    if start_marquee {
+        marquee::begin(ui, tab, top);
+    }
+    if let Some(frame) = marquee::current(ui, tab, top) {
+        // 整列都算，只看垂直範圍
+        let rows = visible.len() as f32;
+        let first = (frame.top() / pitch).floor().clamp(0.0, rows) as usize;
+        let end = (frame.bottom() / pitch).ceil().clamp(0.0, rows) as usize;
+        marquee::apply(ui, tab, frame, top, clip, &visible[first..end.max(first)]);
+    }
 }
 
 #[cfg(test)]

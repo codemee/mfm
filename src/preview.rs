@@ -1,14 +1,20 @@
-//! 預覽窗格：圖片、文字內容，其他類型用系統縮圖，下方列出檔案資訊。
+//! 預覽窗格：圖片、語法上色的文字，其他類型用系統縮圖，下方列出檔案資訊。
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, channel};
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
-use eframe::egui::{self, TextureHandle, Ui, vec2};
+use eframe::egui::text::{LayoutJob, TextFormat};
+use eframe::egui::{self, Color32, FontId, Rect, TextureHandle, Ui, pos2, vec2};
 
+use crate::feditor::{self, scheme::Role, syntax};
 use crate::fs::{self, Entry};
+use crate::i18n::{fill, t};
 use crate::platform;
+use crate::settings::Prefs;
 use crate::tab::Tab;
 use crate::theme::{Icon, icon_button};
 use crate::thumbs;
@@ -16,6 +22,97 @@ use crate::views::details::{format_size, format_time, kind};
 
 /// 文字預覽最多讀取的位元組數。
 const TEXT_LIMIT: u64 = 64 * 1024;
+const FONT_SIZE: f32 = 12.5;
+
+/// 單純的底色選項：（代號, 名稱, 顏色）。
+const BACKGROUNDS: [(&str, &str, Color32); 4] = [
+    ("bg:white", "白色", Color32::WHITE),
+    ("bg:gray", "灰色", Color32::from_gray(128)),
+    ("bg:black", "黑色", Color32::BLACK),
+    (
+        "bg:checker",
+        "棋盤格（看透明圖片）",
+        Color32::from_gray(235),
+    ),
+];
+
+/// 預覽內容實際使用的顏色。
+struct Palette {
+    /// `None` 表示沿用窗格底色。
+    background: Option<Color32>,
+    checker: bool,
+    dark: bool,
+    /// 依 [`syntax::Kind`] 的順序。
+    syntax: [Color32; 7],
+}
+
+/// `choice` 是底色設定：空字串跟隨配色，或 [`BACKGROUNDS`] 的代號。
+fn palette(choice: &str, system_dark: bool, prefs: &Prefs) -> Palette {
+    let colors = prefs.colors();
+    match BACKGROUNDS.iter().find(|b| b.0 == choice) {
+        Some(&(id, _, color)) => {
+            let dark = id == "bg:black" || id == "bg:gray";
+            Palette {
+                background: Some(color),
+                checker: id == "bg:checker",
+                dark,
+                syntax: colors.scheme(dark).syntax_colors(),
+            }
+        }
+        None => {
+            let scheme = colors.scheme(system_dark);
+            Palette {
+                // 沒有用配色時沿用窗格底色
+                background: colors
+                    .applies(system_dark)
+                    .then(|| scheme.get(Role::EditorBg)),
+                checker: false,
+                dark: system_dark,
+                syntax: scheme.syntax_colors(),
+            }
+        }
+    }
+}
+/// 逐行分詞後組成上色的排版工作。
+fn highlight(text: &str, name: &str, colors: &[Color32; 7]) -> LayoutJob {
+    let language = syntax::language_for_name(name);
+    let mut job = LayoutJob::default();
+    let format = |color| TextFormat::simple(FontId::monospace(FONT_SIZE), color);
+    let mut state = syntax::State::default();
+    for line in text.split_inclusive('\n') {
+        let body = line.trim_end_matches(['\r', '\n']);
+        let spans = match language {
+            Some(language) => {
+                let (spans, next) = syntax::highlight_line(language, body, state);
+                state = next;
+                spans
+            }
+            None => Vec::new(),
+        };
+        // 分詞回傳的是字元位置，排版需要位元組位置
+        let offsets: Vec<usize> = body
+            .char_indices()
+            .map(|(i, _)| i)
+            .chain([body.len()])
+            .collect();
+        let at = |i: usize| offsets[i.min(offsets.len() - 1)];
+        let mut done = 0;
+        for (range, kind) in spans {
+            let (start, end) = (at(range.start).max(done), at(range.end));
+            if end <= start {
+                continue;
+            }
+            job.append(&body[done..start], 0.0, format(colors[0]));
+            job.append(&body[start..end], 0.0, format(colors[kind as usize]));
+            done = end;
+        }
+        job.append(&body[done..], 0.0, format(colors[0]));
+        if line.ends_with('\n') {
+            job.append("\n", 0.0, format(colors[0]));
+        }
+    }
+    job
+}
 
 enum Loaded {
     Image(Option<platform::Pixels>),
@@ -30,14 +127,94 @@ enum Content {
     Text {
         text: String,
         truncated: bool,
+        /// 上色後的結果；換配色時清掉。
+        job: Option<LayoutJob>,
     },
+}
+
+/// 背景計算資料夾大小；不再需要時自動中止。
+struct Sizing {
+    key: Vec<PathBuf>,
+    bytes: Arc<AtomicU64>,
+    files: Arc<AtomicU64>,
+    done: Arc<AtomicBool>,
+    cancel: Arc<AtomicBool>,
+}
+
+impl Drop for Sizing {
+    fn drop(&mut self) {
+        self.cancel.store(true, Ordering::Relaxed);
+    }
+}
+
+/// 累計 `folders` 底下所有檔案。不跟隨連結，避免重複計算或繞圈。
+fn walk(mut folders: Vec<PathBuf>, bytes: &AtomicU64, files: &AtomicU64, cancel: &AtomicBool) {
+    while let Some(folder) = folders.pop() {
+        let Ok(items) = std::fs::read_dir(folder) else {
+            continue;
+        };
+        for item in items.flatten() {
+            if cancel.load(Ordering::Relaxed) {
+                return;
+            }
+            let Ok(meta) = item.metadata() else {
+                continue;
+            };
+            if meta.file_type().is_symlink() {
+                continue;
+            }
+            if meta.is_dir() {
+                folders.push(item.path());
+            } else {
+                bytes.fetch_add(meta.len(), Ordering::Relaxed);
+                files.fetch_add(1, Ordering::Relaxed);
+            }
+        }
+    }
+}
+
+impl Sizing {
+    fn start(ctx: &egui::Context, selected: &[&Entry]) -> Self {
+        let key: Vec<PathBuf> = selected.iter().map(|e| e.path.clone()).collect();
+        let plain = selected.iter().filter(|e| !e.is_dir);
+        let bytes = Arc::new(AtomicU64::new(plain.clone().map(|e| e.size).sum()));
+        let files = Arc::new(AtomicU64::new(plain.count() as u64));
+        let done = Arc::new(AtomicBool::new(false));
+        let cancel = Arc::new(AtomicBool::new(false));
+        let folders: Vec<PathBuf> = selected
+            .iter()
+            .filter(|e| e.is_dir)
+            .map(|e| e.path.clone())
+            .collect();
+        let shared = (bytes.clone(), files.clone(), done.clone(), cancel.clone());
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            let (bytes, files, done, cancel) = shared;
+            walk(folders, &bytes, &files, &cancel);
+            done.store(true, Ordering::Relaxed);
+            ctx.request_repaint();
+        });
+        Self {
+            key,
+            bytes,
+            files,
+            done,
+            cancel,
+        }
+    }
 }
 
 #[derive(Default)]
 pub struct Preview {
+    /// 配色與底色設定，由 `App` 保存。
+    pub colors: String,
+    prefs: Prefs,
     key: Option<(PathBuf, Option<SystemTime>)>,
     loading: Option<Receiver<Loaded>>,
     content: Content,
+    /// （設定值, 系統是否深色, 顏色）。
+    palette: Option<(String, bool, Palette)>,
+    sizing: Option<Sizing>,
 }
 
 fn is_image(extension: &str) -> bool {
@@ -94,12 +271,42 @@ fn load(path: &Path, is_dir: bool, extension: &str) -> Loaded {
     Loaded::Image(platform::thumbnail(path, if image { 1024 } else { 320 }))
 }
 
+/// 透明圖片用的棋盤格。
+fn checkerboard(ui: &Ui, area: Rect) {
+    const CELL: f32 = 10.0;
+    let painter = ui.painter().with_clip_rect(area.intersect(ui.clip_rect()));
+    painter.rect_filled(area, 0.0, Color32::from_gray(245));
+    let columns = (area.width() / CELL).ceil() as usize;
+    let rows = (area.height() / CELL).ceil() as usize;
+    for row in 0..rows {
+        for column in (row % 2..columns).step_by(2) {
+            let corner = area.min + vec2(column as f32 * CELL, row as f32 * CELL);
+            painter.rect_filled(
+                Rect::from_min_size(corner, vec2(CELL, CELL)),
+                0.0,
+                Color32::from_gray(210),
+            );
+        }
+    }
+}
+
 impl Preview {
+    pub fn new(colors: String, prefs: Prefs) -> Self {
+        Self {
+            colors,
+            prefs,
+            ..Default::default()
+        }
+    }
+
     fn update(&mut self, ctx: &egui::Context, entry: &Entry) {
         let key = (entry.path.clone(), entry.modified);
         if self.key.as_ref() != Some(&key) {
             self.key = Some(key);
             self.content = Content::Loading;
+            // 配色設定和自訂語言檔可能改過，重讀
+            self.palette = None;
+            feditor::load_languages();
             let (tx, rx) = channel();
             let (path, is_dir, extension) =
                 (entry.path.clone(), entry.is_dir, fs::extension(entry));
@@ -116,7 +323,11 @@ impl Preview {
             self.loading = None;
             self.content = match loaded {
                 Loaded::Image(pixels) => Content::Image(pixels.map(|p| thumbs::upload(ctx, p))),
-                Loaded::Text { text, truncated } => Content::Text { text, truncated },
+                Loaded::Text { text, truncated } => Content::Text {
+                    text,
+                    truncated,
+                    job: None,
+                },
             };
         }
     }
@@ -125,9 +336,10 @@ impl Preview {
     pub fn show(&mut self, ui: &mut Ui, tab: Option<&Tab>) -> bool {
         let mut close = false;
         ui.horizontal(|ui| {
-            ui.weak("預覽");
+            ui.weak(t("預覽"));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                close = icon_button(ui, Icon::Close, true, "關閉預覽窗格 (Alt+P)");
+                close = icon_button(ui, Icon::Close, true, t("關閉預覽窗格 (Alt+P)"));
+                self.background_menu(ui);
             });
         });
         let Some(tab) = tab else {
@@ -140,17 +352,65 @@ impl Preview {
             .collect();
         match selected.as_slice() {
             [] => {
+                self.sizing = None;
                 ui.strong(tab.title());
-                ui.weak("選取項目即可預覽");
+                ui.weak(t("選取項目即可預覽"));
             }
             [entry] => self.single(ui, entry),
             many => {
-                ui.strong(format!("已選取 {} 個項目", many.len()));
-                let size: u64 = many.iter().filter(|e| !e.is_dir).map(|e| e.size).sum();
-                ui.weak(format!("檔案大小合計 {}", format_size(size)));
+                ui.strong(fill(
+                    "已選取 {count} 個項目",
+                    &[("count", many.len().to_string())],
+                ));
+                self.total_size(ui, many);
             }
         }
         close
+    }
+
+    /// 設定改變後重新上色。
+    pub fn set_prefs(&mut self, prefs: Prefs) {
+        self.prefs = prefs;
+        self.palette = None;
+        if let Content::Text { job, .. } = &mut self.content {
+            *job = None;
+        }
+    }
+
+    fn background_menu(&mut self, ui: &mut Ui) {
+        ui.menu_button(t("底色"), |ui| {
+            let before = self.colors.clone();
+            let mut choice = |ui: &mut Ui, id: &str, label: &str| {
+                if ui.selectable_label(before == id, label).clicked() {
+                    self.colors = id.to_owned();
+                    ui.close();
+                }
+            };
+            choice(ui, "", t("跟隨配色"));
+            for (id, label, _) in BACKGROUNDS {
+                choice(ui, id, t(label));
+            }
+        });
+    }
+    fn total_size(&mut self, ui: &mut Ui, selected: &[&Entry]) {
+        let current = self.sizing.as_ref().is_some_and(|s| {
+            s.key.len() == selected.len() && s.key.iter().zip(selected).all(|(k, e)| *k == e.path)
+        });
+        if !current {
+            self.sizing = Some(Sizing::start(ui.ctx(), selected));
+        }
+        let Some(sizing) = &self.sizing else {
+            return;
+        };
+        let done = sizing.done.load(Ordering::Relaxed);
+        let size = format_size(sizing.bytes.load(Ordering::Relaxed));
+        let files = sizing.files.load(Ordering::Relaxed);
+        let note = if done { "" } else { t("　計算中…") };
+        ui.weak(format!("{}　{size}{note}", t("大小合計")));
+        ui.weak(format!("{}　{files}", t("檔案數量")));
+        if !done {
+            ui.ctx().request_repaint_after(Duration::from_millis(200));
+        }
     }
 
     fn single(&mut self, ui: &mut Ui, entry: &Entry) {
@@ -161,36 +421,88 @@ impl Preview {
             info += &format!("　{}", format_size(entry.size));
         }
         ui.weak(info);
-        ui.weak(format!("修改日期　{}", format_time(entry.modified)));
+        ui.weak(format!(
+            "{}　{}",
+            t("修改日期"),
+            format_time(entry.modified)
+        ));
+        if entry.is_dir {
+            self.total_size(ui, &[entry]);
+        } else {
+            self.sizing = None;
+        }
         ui.add_space(6.0);
-        match &self.content {
-            Content::Loading => {
-                ui.spinner();
-            }
-            Content::Image(Some(texture)) => {
-                // 縮到窗格內，小圖不放大
-                let size = texture.resolution_vec2() / ui.ctx().pixels_per_point();
-                let room = ui.available_size().max(vec2(1.0, 1.0));
-                let scale = (room.x / size.x).min(room.y / size.y).min(1.0);
-                ui.vertical_centered(|ui| {
-                    ui.add(egui::Image::new((texture.id(), size * scale)));
-                });
-            }
-            Content::Image(None) => {
-                ui.weak("沒有可用的預覽");
-            }
-            Content::Text { text, truncated } => {
-                if *truncated {
-                    ui.weak("（只顯示前 64 KB）");
-                }
-                egui::ScrollArea::vertical()
-                    .id_salt("preview-text")
-                    .auto_shrink(false)
-                    .show(ui, |ui| {
-                        ui.add(egui::Label::new(egui::RichText::new(text).monospace()).wrap());
-                    });
+
+        let dark = ui.visuals().dark_mode;
+        if !self
+            .palette
+            .as_ref()
+            .is_some_and(|(c, d, _)| *c == self.colors && *d == dark)
+        {
+            let palette = palette(&self.colors, dark, &self.prefs);
+            self.palette = Some((self.colors.clone(), dark, palette));
+            if let Content::Text { job, .. } = &mut self.content {
+                *job = None;
             }
         }
+        let Some((_, _, palette)) = &self.palette else {
+            return;
+        };
+        let area = ui.available_rect_before_wrap();
+        if palette.checker {
+            checkerboard(ui, area);
+        } else if let Some(background) = palette.background {
+            ui.painter().rect_filled(area, 4.0, background);
+        }
+        ui.scope(|ui| {
+            // 底色與系統主題明暗不同時，文字顏色跟著底色走
+            if palette.dark != dark {
+                *ui.visuals_mut() = if palette.dark {
+                    egui::Visuals::dark()
+                } else {
+                    egui::Visuals::light()
+                };
+            }
+            match &mut self.content {
+                Content::Loading => {
+                    ui.spinner();
+                }
+                Content::Image(Some(texture)) => {
+                    // 縮到窗格內，小圖不放大
+                    let size = texture.resolution_vec2() / ui.ctx().pixels_per_point();
+                    let room = ui.available_size().max(vec2(1.0, 1.0));
+                    let scale = (room.x / size.x).min(room.y / size.y).min(1.0);
+                    let size = size * scale;
+                    let top = ui.cursor().min.y + 4.0;
+                    let place =
+                        Rect::from_min_size(pos2(area.center().x - size.x / 2.0, top), size);
+                    let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+                    ui.painter().image(texture.id(), place, uv, Color32::WHITE);
+                }
+                Content::Image(None) => {
+                    ui.weak(t("沒有可用的預覽"));
+                }
+                Content::Text {
+                    text,
+                    truncated,
+                    job,
+                } => {
+                    if *truncated {
+                        ui.weak(t("（只顯示前 64 KB）"));
+                    }
+                    let job =
+                        job.get_or_insert_with(|| highlight(text, &entry.name, &palette.syntax));
+                    egui::ScrollArea::vertical()
+                        .id_salt("preview-text")
+                        .auto_shrink(false)
+                        .show(ui, |ui| {
+                            let mut job = job.clone();
+                            job.wrap.max_width = ui.available_width();
+                            ui.add(egui::Label::new(job));
+                        });
+                }
+            }
+        });
     }
 }
 
@@ -205,5 +517,29 @@ mod tests {
         assert_eq!(decode_text(b"\xFF\xFEa\0").unwrap(), "a");
         assert_eq!(decode_text(&"中".as_bytes()[..2]).unwrap(), "");
         assert!(decode_text(b"MZ\x90\0\x03\0").is_none());
+    }
+
+    #[test]
+    fn highlighted_text_is_unchanged() {
+        let text = "// 中文註解\r\nfn main() { \"字串\" }\n";
+        let colors = [Color32::WHITE; 7];
+        assert_eq!(
+            highlight(text, "a.rs", &colors).text,
+            text.replace('\r', "")
+        );
+        assert_eq!(highlight("甲乙", "a.unknown", &colors).text, "甲乙");
+    }
+
+    #[test]
+    fn sums_folder_sizes() {
+        let dir = std::env::temp_dir().join(format!("mfm-size-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("a/b")).unwrap();
+        std::fs::write(dir.join("a/x"), [0; 10]).unwrap();
+        std::fs::write(dir.join("a/b/y"), [0; 5]).unwrap();
+        let (bytes, files) = (AtomicU64::new(0), AtomicU64::new(0));
+        walk(vec![dir.clone()], &bytes, &files, &AtomicBool::new(false));
+        assert_eq!(bytes.into_inner(), 15);
+        assert_eq!(files.into_inner(), 2);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

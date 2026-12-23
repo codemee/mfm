@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use egui_dock::DockState;
 use serde::{Deserialize, Serialize};
 
+use crate::settings::Prefs;
 use crate::tab::Tab;
 
 #[derive(Serialize, Deserialize)]
@@ -25,6 +26,11 @@ pub struct Config {
     pub show_preview: bool,
     #[serde(default = "preview_width")]
     pub preview_width: f32,
+    /// 預覽窗格的配色與底色。
+    #[serde(default)]
+    pub preview_colors: String,
+    #[serde(default)]
+    pub prefs: Prefs,
 }
 
 fn yes() -> bool {
@@ -50,13 +56,20 @@ impl Default for Config {
             dock: None,
             show_preview: false,
             preview_width: preview_width(),
+            preview_colors: String::new(),
+            prefs: Prefs::default(),
         }
     }
 }
 
-fn file_path() -> Option<PathBuf> {
+/// mfm 的設定資料夾。
+pub fn dir() -> Option<PathBuf> {
     let dirs = directories::ProjectDirs::from("", "", "mfm")?;
-    Some(dirs.config_dir().join("layout.ron"))
+    Some(dirs.config_dir().to_path_buf())
+}
+
+fn file_path() -> Option<PathBuf> {
+    Some(dir()?.join("layout.ron"))
 }
 
 impl Config {

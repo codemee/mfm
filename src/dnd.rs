@@ -12,13 +12,41 @@ use eframe::egui::{Pos2, Rect};
 pub struct Zone {
     pub rect: Rect,
     pub folder: PathBuf,
+    /// 放下的資料夾加到最愛，不搬移檔案。
+    pub favorites: bool,
+}
+
+impl Zone {
+    pub fn folder(rect: Rect, folder: PathBuf) -> Self {
+        Self {
+            rect,
+            folder,
+            favorites: false,
+        }
+    }
+
+    pub fn favorites(rect: Rect) -> Self {
+        Self {
+            rect,
+            folder: PathBuf::new(),
+            favorites: true,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Effect {
+    Move,
+    Copy,
+    /// 只記下位置（加到最愛）。
+    Link,
 }
 
 /// 放下的結果。
 pub struct Dropped {
     pub paths: Vec<PathBuf>,
     pub folder: PathBuf,
-    pub moving: bool,
+    pub effect: Effect,
 }
 
 #[derive(Default)]
@@ -53,9 +81,9 @@ fn volume(path: &Path) -> Option<String> {
     }
 }
 
-/// 把 `sources` 放進 `folder` 應該搬移（`true`）、複製（`false`）還是不允許。
+/// 把 `sources` 放進 `folder` 應該搬移、複製還是不允許。
 /// 規則與檔案總管相同：同一磁碟預設搬移，不同磁碟預設複製，`Ctrl` 複製、`Shift` 搬移。
-fn decide(sources: &[PathBuf], folder: &Path, keys: Keys) -> Option<bool> {
+fn decide(sources: &[PathBuf], folder: &Path, keys: Keys) -> Option<Effect> {
     // 不能放到自己或自己的子資料夾裡
     if sources.is_empty() || sources.iter().any(|s| folder.starts_with(s)) {
         return None;
@@ -70,7 +98,7 @@ fn decide(sources: &[PathBuf], folder: &Path, keys: Keys) -> Option<bool> {
     if moving && sources.iter().all(|s| s.parent() == Some(folder)) {
         return None;
     }
-    Some(moving)
+    Some(if moving { Effect::Move } else { Effect::Copy })
 }
 
 fn zone_at(zones: &[Zone], pos: Pos2) -> Option<&Zone> {
@@ -82,32 +110,38 @@ pub fn set_zones(zones: Vec<Zone>) {
 }
 
 /// 拖曳移動中：回傳在 `pos` 放下的效果，並記住要標示的區域。
-pub fn hover(pos: Pos2, sources: &[PathBuf], keys: Keys) -> Option<bool> {
+pub fn hover(pos: Pos2, sources: &[PathBuf], keys: Keys) -> Option<Effect> {
     let mut state = state();
-    let result =
-        zone_at(&state.zones, pos).and_then(|z| Some((z.rect, decide(sources, &z.folder, keys)?)));
+    let result = zone_at(&state.zones, pos).and_then(|z| {
+        let effect = if z.favorites {
+            (!sources.is_empty()).then_some(Effect::Link)
+        } else {
+            decide(sources, &z.folder, keys)
+        };
+        Some((z.rect, effect?))
+    });
     state.target = result.map(|(rect, _)| rect);
-    result.map(|(_, moving)| moving)
+    result.map(|(_, effect)| effect)
 }
 
 pub fn leave() {
     state().target = None;
 }
 
-pub fn drop_at(pos: Pos2, sources: Vec<PathBuf>, keys: Keys) -> Option<bool> {
-    let moving = hover(pos, &sources, keys);
+pub fn drop_at(pos: Pos2, sources: Vec<PathBuf>, keys: Keys) -> Option<Effect> {
+    let effect = hover(pos, &sources, keys);
     let mut state = state();
     state.target = None;
-    if let Some(moving) = moving
+    if let Some(effect) = effect
         && let Some(folder) = zone_at(&state.zones, pos).map(|z| z.folder.clone())
     {
         state.drops.push(Dropped {
             paths: sources,
             folder,
-            moving,
+            effect,
         });
     }
-    moving
+    effect
 }
 
 pub fn highlight() -> Option<Rect> {
@@ -145,10 +179,13 @@ mod tests {
     #[cfg(windows)]
     fn move_or_copy() {
         let files = [path(r"C:\a\f.txt")];
-        assert_eq!(decide(&files, Path::new(r"C:\b"), NONE), Some(true));
-        assert_eq!(decide(&files, Path::new(r"D:\b"), NONE), Some(false));
-        assert_eq!(decide(&files, Path::new(r"C:\b"), CTRL), Some(false));
-        assert_eq!(decide(&files, Path::new(r"D:\b"), SHIFT), Some(true));
+        assert_eq!(decide(&files, Path::new(r"C:\b"), NONE), Some(Effect::Move));
+        assert_eq!(decide(&files, Path::new(r"D:\b"), NONE), Some(Effect::Copy));
+        assert_eq!(decide(&files, Path::new(r"C:\b"), CTRL), Some(Effect::Copy));
+        assert_eq!(
+            decide(&files, Path::new(r"D:\b"), SHIFT),
+            Some(Effect::Move)
+        );
     }
 
     #[test]
@@ -158,14 +195,16 @@ mod tests {
         assert_eq!(decide(&folder, Path::new("root/dir/sub"), CTRL), None);
         // 搬到原處不允許，複製到原處（產生副本）可以
         assert_eq!(decide(&folder, Path::new("root"), SHIFT), None);
-        assert_eq!(decide(&folder, Path::new("root"), CTRL), Some(false));
+        assert_eq!(decide(&folder, Path::new("root"), CTRL), Some(Effect::Copy));
     }
 
     #[test]
     fn topmost_zone_wins() {
-        let zone = |size: f32, folder: &str| Zone {
-            rect: Rect::from_min_size(Pos2::ZERO, vec2(size, size)),
-            folder: path(folder),
+        let zone = |size: f32, folder: &str| {
+            Zone::folder(
+                Rect::from_min_size(Pos2::ZERO, vec2(size, size)),
+                path(folder),
+            )
         };
         let zones = [zone(100.0, "pane"), zone(10.0, "row")];
         assert_eq!(zone_at(&zones, pos2(5.0, 5.0)).unwrap().folder, path("row"));

@@ -9,19 +9,23 @@ use std::time::{Duration, Instant};
 use eframe::egui::{self, Key, Modifiers, Ui};
 use egui_dock::{DockArea, DockState, NodeIndex, NodePath, TabViewer};
 
+use crate::chrome;
 use crate::config::Config;
-use crate::dnd::{self, Zone};
+use crate::dnd::{self, Effect, Zone};
+use crate::i18n::{fill, t};
 use crate::layout;
 use crate::platform::{self, ContextMenu, MenuTarget};
 use crate::preview::Preview;
+use crate::settings::{self, Prefs};
 use crate::sidebar::Sidebar;
 use crate::tab::{Tab, View};
-use crate::theme::{self, Icon, icon_button};
 use crate::thumbs::Thumbs;
 use crate::views::{self, Action, Icons};
 
 const AUTOSAVE_INTERVAL: Duration = Duration::from_secs(5);
 const STATUS_HEIGHT: f32 = 20.0;
+/// 窗格之間與視窗內緣的間距。
+const GAP: f32 = 6.0;
 
 fn home_dir() -> PathBuf {
     directories::UserDirs::new()
@@ -36,6 +40,7 @@ enum LayoutCommand {
     SplitRight(NodePath, PathBuf),
     SplitDown(NodePath, PathBuf),
     ToggleZoom(NodePath),
+    Close(u64),
 }
 
 struct Viewer<'a> {
@@ -50,6 +55,34 @@ struct Viewer<'a> {
     thumbs: &'a mut Thumbs,
     actions: &'a mut Vec<Action>,
     layout: Vec<LayoutCommand>,
+    /// 頁籤關閉按鈕的位置，以及滑鼠是否停在上面。
+    crosses: Vec<(egui::Rect, bool)>,
+}
+
+/// 頁籤右側的關閉按鈕。
+fn close_rect(tab: egui::Rect) -> egui::Rect {
+    egui::Rect::from_center_size(
+        egui::pos2(tab.right() - 13.0, tab.center().y),
+        egui::vec2(16.0, 16.0),
+    )
+}
+
+/// 畫出小一點的關閉按鈕。
+fn paint_cross(ui: &Ui, rect: egui::Rect, hovered: bool) {
+    let painter = ui.painter();
+    if hovered {
+        painter.rect_filled(rect, 4.0, ui.visuals().widgets.hovered.weak_bg_fill);
+    }
+    let color = if hovered {
+        ui.visuals().strong_text_color()
+    } else {
+        ui.visuals().weak_text_color()
+    };
+    let stroke = egui::Stroke::new(1.0, color);
+    let c = rect.center();
+    let d = 3.0;
+    painter.line_segment([c + egui::vec2(-d, -d), c + egui::vec2(d, d)], stroke);
+    painter.line_segment([c + egui::vec2(d, -d), c + egui::vec2(-d, d)], stroke);
 }
 
 impl TabViewer for Viewer<'_> {
@@ -60,17 +93,16 @@ impl TabViewer for Viewer<'_> {
     }
 
     fn title(&mut self, tab: &mut Tab) -> egui::WidgetText {
-        tab.title().into()
+        // 右側的空白留給自己畫的關閉按鈕（內建的太大且無法調整）
+        format!("{}      ", tab.title()).into()
     }
 
     fn ui(&mut self, ui: &mut Ui, tab: &mut Tab) {
         tab.poll(ui.ctx());
         // 整個頁籤內容代表目前資料夾；之後加入的路徑列與資料夾列蓋在上面
         let whole = self.zones.len();
-        self.zones.push(Zone {
-            rect: ui.clip_rect(),
-            folder: tab.path.clone(),
-        });
+        self.zones
+            .push(Zone::folder(ui.clip_rect(), tab.path.clone()));
         views::pathbar::show(ui, tab, self.show_hidden, &mut self.zones, self.actions);
         // 路徑列可能剛換了資料夾
         self.zones[whole].folder = tab.path.clone();
@@ -78,7 +110,10 @@ impl TabViewer for Viewer<'_> {
         // 路徑列可能剛換了資料夾
         tab.poll(ui.ctx());
         if let Some(error) = &tab.error {
-            ui.colored_label(ui.visuals().error_fg_color, format!("無法開啟：{error}"));
+            ui.colored_label(
+                ui.visuals().error_fg_color,
+                fill("無法開啟：{error}", &[("error", error.to_string())]),
+            );
             return;
         }
         let full = ui.available_rect_before_wrap();
@@ -97,7 +132,7 @@ impl TabViewer for Viewer<'_> {
                     self.actions,
                     &mut self.zones,
                 ),
-                View::Grid => views::grid::show(
+                View::Grid | View::Large => views::grid::show(
                     ui,
                     tab,
                     self.show_hidden,
@@ -124,15 +159,19 @@ impl TabViewer for Viewer<'_> {
                         .iter()
                         .filter(|e| self.show_hidden || !e.hidden)
                         .count();
-                    format!("篩選中：{shown} / {total} 個項目")
+                    fill(
+                        "篩選中：{shown} / {total} 個項目",
+                        &[("shown", shown.to_string()), ("total", total.to_string())],
+                    )
                 } else {
-                    format!("{shown} 個項目")
+                    fill("{shown} 個項目", &[("shown", shown.to_string())])
                 };
                 if !tab.selected.is_empty() {
-                    text += &format!("　已選取 {} 個", tab.selected.len());
+                    let count = tab.selected.len().to_string();
+                    text += &fill("　已選取 {count} 個", &[("count", count)]);
                 }
                 if self.zoomed {
-                    text += "　｜　窗格已放大，雙擊頁籤還原";
+                    text += t("　｜　窗格已放大，雙擊頁籤還原");
                 }
                 ui.add(egui::Label::new(egui::RichText::new(text).weak()).truncate());
             },
@@ -140,37 +179,50 @@ impl TabViewer for Viewer<'_> {
     }
 
     fn on_tab_button(&mut self, tab: &mut Tab, response: &egui::Response) {
-        self.zones.push(Zone {
-            rect: response.rect,
-            folder: tab.path.clone(),
-        });
-        if response.double_clicked() {
+        self.zones
+            .push(Zone::folder(response.rect, tab.path.clone()));
+        let cross = close_rect(response.rect);
+        let on_cross = |pos: Option<egui::Pos2>| pos.is_some_and(|p| cross.contains(p));
+        let closing = response.clicked() && on_cross(response.interact_pointer_pos());
+        if closing || response.middle_clicked() {
+            self.layout.push(LayoutCommand::Close(tab.id));
+        } else if response.double_clicked() {
             self.double_clicked = Some(tab.id);
         }
+        self.crosses.push((cross, on_cross(response.hover_pos())));
     }
 
     fn context_menu(&mut self, ui: &mut Ui, tab: &mut Tab, path: NodePath) {
         let folder = tab.path.clone();
-        if ui.button("加到最愛").clicked() {
+        let item = |ui: &mut Ui, label: &str, shortcut: &str| {
+            let button = egui::Button::new(label).shortcut_text(shortcut);
+            let clicked = ui.add(button).clicked();
+            if clicked {
+                ui.close();
+            }
+            clicked
+        };
+        if item(ui, t("加到最愛"), "Ctrl+D") {
             self.actions.push(Action::AddFavorite(folder.clone()));
-            ui.close();
         }
-        if ui.button("複製頁籤").clicked() {
+        if item(ui, t("複製頁籤"), "") {
             self.layout
                 .push(LayoutCommand::Duplicate(path, folder.clone()));
-            ui.close();
         }
-        if ui.button("向右分割窗格").clicked() {
+        if item(ui, t("向右分割窗格"), "") {
             self.layout
                 .push(LayoutCommand::SplitRight(path, folder.clone()));
-            ui.close();
         }
-        if ui.button("向下分割窗格").clicked() {
+        if item(ui, t("向下分割窗格"), "") {
             self.layout.push(LayoutCommand::SplitDown(path, folder));
-            ui.close();
+        }
+        if item(ui, t("放大／還原窗格"), t("雙擊")) {
+            self.layout.push(LayoutCommand::ToggleZoom(path));
+        }
+        if item(ui, t("關閉頁籤"), "Ctrl+W") {
+            self.layout.push(LayoutCommand::Close(tab.id));
         }
     }
-
     fn on_add(&mut self, path: NodePath) {
         self.layout.push(LayoutCommand::Add(path));
     }
@@ -204,8 +256,8 @@ fn notify(events: &Sender<Event>, ctx: &egui::Context, event: Event) {
 fn create_folder(parent: &Path) -> std::io::Result<PathBuf> {
     for number in 1..1000 {
         let name = match number {
-            1 => "新增資料夾".to_owned(),
-            n => format!("新增資料夾 ({n})"),
+            1 => t("新增資料夾").to_owned(),
+            n => format!("{} ({n})", t("新增資料夾")),
         };
         let path = parent.join(name);
         match std::fs::create_dir(&path) {
@@ -236,13 +288,23 @@ pub struct App {
     show_preview: bool,
     preview_width: f32,
     menu: ContextMenu,
+    prefs: Prefs,
+    settings_open: bool,
+    settings_anchor: egui::Rect,
     saved: String,
     last_save: Instant,
 }
 
 impl App {
     pub fn new(cc: &eframe::CreationContext<'_>, config: Config) -> Self {
-        theme::apply(&cc.egui_ctx);
+        let mut prefs = config.prefs;
+        let mut background = config.preview_colors;
+        // 舊版把「與 FEditor 相同」記在底色設定裡
+        if background == "feditor" {
+            prefs.share_feditor = true;
+            background.clear();
+        }
+        prefs.apply(&cc.egui_ctx);
         platform::init(cc, &cc.egui_ctx);
         let mut dock = config
             .dock
@@ -254,6 +316,7 @@ impl App {
         {
             dock.push_to_focused_leaf(Tab::new(path));
         }
+        let preview = Preview::new(background, prefs.clone());
         Self {
             events: channel(),
             cut: HashSet::new(),
@@ -267,10 +330,13 @@ impl App {
             sidebar_width: config.sidebar_width,
             icons: Icons::default(),
             thumbs: Thumbs::default(),
-            preview: Preview::default(),
+            preview,
             show_preview: config.show_preview,
             preview_width: config.preview_width,
             menu: ContextMenu::new(),
+            prefs,
+            settings_open: false,
+            settings_anchor: egui::Rect::NOTHING,
             saved: String::new(),
             last_save: Instant::now(),
         }
@@ -310,6 +376,16 @@ impl App {
             LayoutCommand::Duplicate(leaf, folder) => self.add_tab(leaf, folder),
             LayoutCommand::SplitRight(leaf, folder) => self.split(leaf, folder, true),
             LayoutCommand::SplitDown(leaf, folder) => self.split(leaf, folder, false),
+            LayoutCommand::Close(id) => {
+                let found = self
+                    .dock
+                    .iter_all_tabs()
+                    .find(|(_, t)| t.id == id)
+                    .map(|(path, _)| path);
+                if let Some(path) = found {
+                    self.dock.remove_tab(path);
+                }
+            }
             LayoutCommand::ToggleZoom(leaf) => {
                 if self.zoom.is_some() {
                     self.unzoom();
@@ -419,8 +495,15 @@ impl App {
             }
         }
         for drop in dnd::take_drops() {
+            if drop.effect == Effect::Link {
+                // 只有資料夾能加到最愛
+                for path in drop.paths.into_iter().filter(|p| p.is_dir()) {
+                    self.sidebar.add_favorite(path);
+                }
+                continue;
+            }
             let done = self.changed(ctx);
-            platform::transfer(drop.paths, drop.folder, drop.moving, done);
+            platform::transfer(drop.paths, drop.folder, drop.effect == Effect::Move, done);
         }
         let sequence = platform::clipboard_sequence();
         if sequence != self.clipboard_seen {
@@ -440,7 +523,10 @@ impl App {
         let (events, ctx) = (self.events.0.clone(), ctx.clone());
         std::thread::spawn(move || match create_folder(&parent) {
             Ok(path) => notify(&events, &ctx, Event::Created(id, path)),
-            Err(error) => eprintln!("無法建立資料夾：{error}"),
+            Err(error) => eprintln!(
+                "{}",
+                fill("無法建立資料夾：{error}", &[("error", error.to_string())])
+            ),
         });
     }
 
@@ -502,6 +588,10 @@ impl App {
     fn shortcuts(&mut self, ctx: &egui::Context) {
         // 一律取走，避免在輸入框裡貼上之後又貼一次檔案
         let paste = platform::take_paste_request();
+        if self.settings_open && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
+            self.settings_open = false;
+            return;
+        }
         // 正在輸入文字時，按鍵交給輸入框
         if ctx.egui_wants_keyboard_input() {
             return;
@@ -557,6 +647,9 @@ impl App {
         } else if pressed(Modifiers::COMMAND, Key::Num2) {
             tab.view = View::Grid;
             tab.scroll_to_cursor = true;
+        } else if pressed(Modifiers::COMMAND, Key::Num3) {
+            tab.view = View::Large;
+            tab.scroll_to_cursor = true;
         } else if pressed(Modifiers::COMMAND, Key::F) {
             tab.open_filter();
         } else if pressed(Modifiers::COMMAND, Key::A) {
@@ -580,13 +673,13 @@ impl App {
             tab.move_cursor(&tab.visible(show_hidden), tab.row_step(), false);
         } else if pressed(Modifiers::NONE, Key::ArrowUp) {
             tab.move_cursor(&tab.visible(show_hidden), -tab.row_step(), false);
-        } else if tab.view == View::Grid && pressed(Modifiers::SHIFT, Key::ArrowRight) {
+        } else if tab.view != View::Details && pressed(Modifiers::SHIFT, Key::ArrowRight) {
             tab.move_cursor(&tab.visible(show_hidden), 1, true);
-        } else if tab.view == View::Grid && pressed(Modifiers::SHIFT, Key::ArrowLeft) {
+        } else if tab.view != View::Details && pressed(Modifiers::SHIFT, Key::ArrowLeft) {
             tab.move_cursor(&tab.visible(show_hidden), -1, true);
-        } else if tab.view == View::Grid && pressed(Modifiers::NONE, Key::ArrowRight) {
+        } else if tab.view != View::Details && pressed(Modifiers::NONE, Key::ArrowRight) {
             tab.move_cursor(&tab.visible(show_hidden), 1, false);
-        } else if tab.view == View::Grid && pressed(Modifiers::NONE, Key::ArrowLeft) {
+        } else if tab.view != View::Details && pressed(Modifiers::NONE, Key::ArrowLeft) {
             tab.move_cursor(&tab.visible(show_hidden), -1, false);
         } else if pressed(Modifiers::NONE, Key::Enter)
             && let [path] = tab.selection().as_slice()
@@ -596,19 +689,79 @@ impl App {
         }
     }
 
+    /// 主工具列（兼標題列）：左邊是窗格開關，右邊是設定與視窗按鈕。
+    fn toolbar(&mut self, ui: &mut Ui) {
+        let mut frame = egui::Frame::side_top_panel(ui.style());
+        if chrome::CUSTOM {
+            // 視窗按鈕要貼齊上緣與右緣
+            frame.inner_margin.top = 0;
+            frame.inner_margin.bottom = 0;
+            frame.inner_margin.right = 0;
+        }
+        egui::Panel::top("toolbar")
+            .frame(frame)
+            .show_separator_line(false)
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = chrome::BUTTON_GAP;
+                    ui.set_min_height(chrome::BAR_HEIGHT);
+                    if chrome::CUSTOM {
+                        let bar = egui::Rect::from_min_size(
+                            ui.cursor().min,
+                            egui::vec2(ui.available_width(), chrome::BAR_HEIGHT),
+                        );
+                        chrome::drag_area(ui, bar);
+                        chrome::app_icon(ui);
+                    }
+                    let tip = t("顯示／隱藏資料夾樹 (Ctrl+B)");
+                    if chrome::button(ui, chrome::Icon::Tree, tip, self.show_sidebar).clicked() {
+                        self.show_sidebar = !self.show_sidebar;
+                    }
+                    let tip = t("顯示／隱藏預覽窗格 (Alt+P)");
+                    if chrome::button(ui, chrome::Icon::Preview, tip, self.show_preview).clicked() {
+                        self.show_preview = !self.show_preview;
+                    }
+                    let layout = egui::Layout::right_to_left(egui::Align::Center);
+                    ui.with_layout(layout, |ui| {
+                        if chrome::CUSTOM {
+                            chrome::caption_buttons(ui);
+                            chrome::separator(ui);
+                        }
+                        let tip = t("設定（語言、外觀、配色）");
+                        let more = chrome::button(ui, chrome::Icon::More, tip, self.settings_open);
+                        if more.clicked() {
+                            self.settings_open = !self.settings_open;
+                            if self.settings_open {
+                                // 配色檔可能剛改過
+                                self.prefs.apply(ui.ctx());
+                                self.preview.set_prefs(self.prefs.clone());
+                            }
+                        }
+                        self.settings_anchor = more.rect;
+                    });
+                });
+            });
+    }
+
+    /// 設定面板；有變更就立刻套用。
+    fn settings_area(&mut self, ctx: &egui::Context) {
+        if !self.settings_open {
+            return;
+        }
+        let mut prefs = self.prefs.clone();
+        self.settings_open = settings::show(ctx, self.settings_anchor, &mut prefs);
+        if prefs != self.prefs {
+            prefs.apply(ctx);
+            self.preview.set_prefs(prefs.clone());
+            self.prefs = prefs;
+            ctx.request_repaint();
+        }
+    }
+
     fn sidebar_panel(&mut self, ui: &mut Ui, actions: &mut Vec<Action>, zones: &mut Vec<Zone>) {
         let fill = ui.visuals().faint_bg_color;
         let frame = egui::Frame::new().fill(fill).inner_margin(6);
         if !self.show_sidebar {
-            egui::Panel::left("sidebar-collapsed")
-                .exact_size(36.0)
-                .resizable(false)
-                .frame(frame)
-                .show(ui, |ui| {
-                    if icon_button(ui, Icon::Sidebar, true, "顯示側邊欄 (Ctrl+B)") {
-                        self.show_sidebar = true;
-                    }
-                });
             return;
         }
         let current = self.active_tab().map(|t| t.path.clone());
@@ -616,6 +769,7 @@ impl App {
             .default_size(self.sidebar_width)
             .size_range(150.0..=400.0)
             .resizable(true)
+            .show_separator_line(false)
             .frame(frame)
             .show(ui, |ui| {
                 self.sidebar.show(
@@ -628,24 +782,12 @@ impl App {
                 )
             });
         self.sidebar_width = panel.response.rect.width();
-        if panel.inner {
-            self.show_sidebar = false;
-        }
     }
 
     fn preview_panel(&mut self, ui: &mut Ui) {
         let fill = ui.visuals().faint_bg_color;
         let frame = egui::Frame::new().fill(fill).inner_margin(6);
         if !self.show_preview {
-            egui::Panel::right("preview-collapsed")
-                .exact_size(36.0)
-                .resizable(false)
-                .frame(frame)
-                .show(ui, |ui| {
-                    if icon_button(ui, Icon::Preview, true, "顯示預覽窗格 (Alt+P)") {
-                        self.show_preview = true;
-                    }
-                });
             return;
         }
         let tab = self.focused_leaf().and_then(|p| {
@@ -656,6 +798,7 @@ impl App {
             .default_size(self.preview_width)
             .size_range(200.0..=700.0)
             .resizable(true)
+            .show_separator_line(false)
             .frame(frame)
             .show(ui, |ui| {
                 let close = self.preview.show(ui, tab);
@@ -683,6 +826,8 @@ impl App {
             dock: Some(dock),
             show_preview: self.show_preview,
             preview_width: self.preview_width,
+            preview_colors: self.preview.colors.clone(),
+            prefs: self.prefs.clone(),
         };
         if let Some(text) = config.serialize()
             && text != self.saved
@@ -716,8 +861,17 @@ impl eframe::App for App {
         self.handle_events(&ctx);
         self.shortcuts(&ctx);
 
+        // 剛載入版面時沒有焦點窗格，指定一個，作用中標示才看得到
+        if self.dock.focused_leaf().is_none()
+            && let Some(leaf) = self.focused_leaf()
+        {
+            self.dock.set_focused_node_and_surface(leaf);
+        }
+
+        platform::apply_window_icon();
         let mut actions = Vec::new();
         let mut sidebar_zones = Vec::new();
+        self.toolbar(ui);
         self.sidebar_panel(ui, &mut actions, &mut sidebar_zones);
         self.preview_panel(ui);
         let mut viewer = Viewer {
@@ -730,6 +884,7 @@ impl eframe::App for App {
             thumbs: &mut self.thumbs,
             actions: &mut actions,
             layout: Vec::new(),
+            crosses: Vec::new(),
         };
         let mut style = egui_dock::Style::from_egui(ui.style());
         style.tab_bar.height = 30.0;
@@ -739,18 +894,42 @@ impl eframe::App for App {
         style.overlay.selection_color = accent.gamma_multiply(0.22);
         style.overlay.hovered_leaf_highlight.stroke = egui::Stroke::new(1.5, accent);
         style.overlay.hovered_leaf_highlight.corner_radius = egui::CornerRadius::same(5);
+        // 窗格間距與側邊欄旁的留白一致
+        let panel_fill = ui.visuals().panel_fill;
+        style.separator.width = GAP;
+        style.separator.color_idle = panel_fill;
+        style.separator.color_hovered = accent.gamma_multiply(0.45);
+        style.separator.color_dragged = accent;
+        style.main_surface_border_stroke = egui::Stroke::NONE;
+        // 作用中窗格的頁籤用強調色底
+        let active = ui.visuals().selection.bg_fill;
+        for tab in [
+            &mut style.tab.focused,
+            &mut style.tab.focused_with_kb_focus,
+            &mut style.tab.active_with_kb_focus,
+        ] {
+            tab.bg_fill = active;
+            tab.text_color = ui.visuals().strong_text_color();
+        }
+        // 清單所在的內容區用配色的編輯區底色
+        let body = ui.visuals().extreme_bg_color;
+        style.tab.tab_body.bg_fill = body;
+        style.tab.active.bg_fill = body;
+        style.tab.active_with_kb_focus.bg_fill = body;
         // 放大中只有一個窗格，不允許再分割
         let splits = if self.zoom.is_some() {
             egui_dock::AllowedSplits::None
         } else {
             egui_dock::AllowedSplits::All
         };
+        // 版面切換與讀檔會產生新的 `DockState`，內建文字每次都要設定
+        self.dock.translations.accessibility.add_button = t("新增頁籤 (Ctrl+T)").into();
         // 根 `Ui` 沒有底色，用 CentralPanel 鋪滿主題背景
         egui::CentralPanel::default()
             .frame(
                 egui::Frame::new()
                     .fill(ui.visuals().panel_fill)
-                    .inner_margin(4),
+                    .inner_margin(GAP as i8),
             )
             .show(ui, |ui| {
                 DockArea::new(&mut self.dock)
@@ -758,8 +937,24 @@ impl eframe::App for App {
                     .show_add_buttons(true)
                     .show_leaf_close_all_buttons(false)
                     .show_leaf_collapse_buttons(false)
+                    .show_close_buttons(false)
                     .allowed_splits(splits)
                     .show_inside(ui, &mut viewer);
+                for &(rect, hovered) in &viewer.crosses {
+                    paint_cross(ui, rect, hovered);
+                }
+                // 有多個窗格時框出作用中的那一個
+                if self.dock.iter_leaves().nth(1).is_some()
+                    && let Some(leaf) = self.dock.focused_leaf()
+                    && let Ok(leaf) = self.dock.leaf(leaf)
+                {
+                    ui.painter().rect_stroke(
+                        leaf.rect,
+                        egui::CornerRadius::same(5),
+                        egui::Stroke::new(1.5, accent),
+                        egui::StrokeKind::Outside,
+                    );
+                }
             });
         dnd::set_zones(viewer.zones);
         if let Some(rect) = dnd::highlight() {
@@ -791,6 +986,14 @@ impl eframe::App for App {
                 }
                 Action::AddFavorite(path) => self.sidebar.add_favorite(path),
                 Action::TogglePreview => self.show_preview = !self.show_preview,
+                Action::SystemMenu(path) => {
+                    let (events, ctx) = (self.events.0.clone(), ctx.clone());
+                    self.menu.show(
+                        MenuTarget::Items(vec![path]),
+                        false,
+                        Box::new(move |_| notify(&events, &ctx, Event::Changed)),
+                    );
+                }
                 Action::StartDrag(id) => {
                     if let Some(tab) = self.tab_mut(id) {
                         platform::start_drag(tab.selection());
@@ -811,6 +1014,7 @@ impl eframe::App for App {
                 }
             }
         }
+        self.settings_area(&ctx);
         // 放大中的窗格頁籤全關掉時，還原版面並移除該窗格
         if self.zoom.is_some() && self.dock.iter_all_tabs().next().is_none() {
             self.unzoom();

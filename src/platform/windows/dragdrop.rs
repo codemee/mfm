@@ -28,7 +28,7 @@ use windows::core::{Ref, Result, implement};
 
 use super::clipboard::paths_of;
 use super::pidl::Pidl;
-use crate::dnd::{self, Keys};
+use crate::dnd::{self, Effect, Keys};
 
 thread_local! {
     /// 等著在訊息迴圈中開始拖曳的項目。
@@ -157,10 +157,11 @@ impl Target {
         pos2(p.x as f32 / scale, p.y as f32 / scale)
     }
 
-    fn effect(moving: Option<bool>, allowed: DROPEFFECT) -> DROPEFFECT {
-        let wanted = match moving {
-            Some(true) => DROPEFFECT_MOVE,
-            Some(false) => DROPEFFECT_COPY,
+    fn effect(effect: Option<Effect>, allowed: DROPEFFECT) -> DROPEFFECT {
+        let wanted = match effect {
+            Some(Effect::Move) => DROPEFFECT_MOVE,
+            Some(Effect::Copy) => DROPEFFECT_COPY,
+            Some(Effect::Link) => DROPEFFECT_LINK,
             None => return DROPEFFECT_NONE,
         };
         if allowed.0 & wanted.0 != 0 {
@@ -260,7 +261,7 @@ impl IDropTarget_Impl for Target_Impl {
             }
         }
         // 搬移由本程式自己完成，告訴來源不需要刪除原檔
-        if moving == Some(true) {
+        if moving == Some(Effect::Move) {
             unsafe { *effect = DROPEFFECT_NONE };
         }
         self.ctx.request_repaint();

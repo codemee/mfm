@@ -3,10 +3,13 @@ mod context_menu;
 mod dragdrop;
 mod dragimage;
 mod fileops;
+mod frame;
 mod hook;
 mod icons;
 mod pidl;
+mod quickaccess;
 mod thumbnail;
+mod winicon;
 
 use std::os::windows::ffi::OsStrExt;
 use std::os::windows::fs::MetadataExt;
@@ -27,9 +30,12 @@ pub use clipboard::{clipboard_clear, clipboard_get, clipboard_sequence, clipboar
 pub use context_menu::ContextMenu;
 pub use dragdrop::start_drag;
 pub use fileops::{delete, rename, transfer};
+pub use frame::{max_button_hovered, set_max_button};
 pub use hook::take_paste_request;
 pub use icons::{drives, file_icon, shell_info};
+pub use quickaccess::quick_access;
 pub use thumbnail::{decode_ansi, is_online_only, thumbnail};
+pub use winicon::apply_once as apply_window_icon;
 
 /// 寬、高與 RGBA 像素。
 pub type Pixels = (usize, usize, Vec<u8>);
@@ -42,6 +48,7 @@ pub fn init(frame: &impl HasWindowHandle, ctx: &egui::Context) {
         MAIN_WINDOW.store(handle.hwnd.get(), Ordering::Relaxed);
         hook::install(main_window(), ctx.clone());
         dragdrop::register(main_window(), ctx.clone());
+        frame::install(handle.hwnd.get(), ctx.clone());
     }
 }
 

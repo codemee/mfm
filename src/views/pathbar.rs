@@ -7,6 +7,7 @@ use eframe::egui::{self, Align, Layout, Sense, Ui, vec2};
 use super::Action;
 use crate::dnd::Zone;
 use crate::fs::SortKey;
+use crate::i18n::t;
 use crate::tab::{Tab, View};
 use crate::theme::{Icon, icon_button, icon_response};
 
@@ -27,16 +28,26 @@ pub fn show(
     actions: &mut Vec<Action>,
 ) {
     ui.horizontal(|ui| {
-        if icon_button(ui, Icon::Back, !tab.back.is_empty(), "上一頁 (Alt+←)") {
+        if icon_button(ui, Icon::Back, !tab.back.is_empty(), t("上一頁 (Alt+←)")) {
             tab.go_back();
         }
-        if icon_button(ui, Icon::Forward, !tab.forward.is_empty(), "下一頁 (Alt+→)") {
+        if icon_button(
+            ui,
+            Icon::Forward,
+            !tab.forward.is_empty(),
+            t("下一頁 (Alt+→)"),
+        ) {
             tab.go_forward();
         }
-        if icon_button(ui, Icon::Up, tab.path.parent().is_some(), "上一層 (Alt+↑)") {
+        if icon_button(
+            ui,
+            Icon::Up,
+            tab.path.parent().is_some(),
+            t("上一層 (Alt+↑)"),
+        ) {
             tab.go_up();
         }
-        if icon_button(ui, Icon::Refresh, true, "重新整理 (F5)") {
+        if icon_button(ui, Icon::Refresh, true, t("重新整理 (F5)")) {
             tab.reload(ui.ctx());
         }
         let filter_width = if tab.filter.is_some() {
@@ -58,13 +69,18 @@ pub fn show(
 
 /// 檢視方式、排序與預覽窗格。
 fn view_menu(ui: &mut Ui, tab: &mut Tab, actions: &mut Vec<Action>) {
-    let button = icon_response(ui, Icon::View, true, "檢視與排序");
+    let button = icon_response(ui, Icon::View, true, t("檢視與排序"));
     egui::Popup::menu(&button).show(|ui| {
-        for (view, label) in [
-            (View::Details, "詳細清單 (Ctrl+1)"),
-            (View::Grid, "圖示 (Ctrl+2)"),
+        let choice = |ui: &mut Ui, selected: bool, label: String, shortcut: &str| {
+            let button = egui::Button::selectable(selected, label).shortcut_text(shortcut);
+            ui.add(button).clicked()
+        };
+        for (view, label, shortcut) in [
+            (View::Details, "詳細清單", "Ctrl+1"),
+            (View::Grid, "中圖示", "Ctrl+2"),
+            (View::Large, "大圖示", "Ctrl+3"),
         ] {
-            if ui.radio(tab.view == view, label).clicked() {
+            if choice(ui, tab.view == view, t(label).to_owned(), shortcut) {
                 tab.view = view;
                 tab.scroll_to_cursor = true;
                 ui.close();
@@ -82,26 +98,57 @@ fn view_menu(ui: &mut Ui, tab: &mut Tab, actions: &mut Vec<Action>) {
                 (true, true) => " ↑",
                 (true, false) => " ↓",
             };
-            if ui
-                .radio(tab.sort_key == key, format!("{label}{arrow}"))
-                .clicked()
-            {
+            if choice(ui, tab.sort_key == key, format!("{}{arrow}", t(label)), "") {
                 tab.set_sort(key);
                 ui.close();
             }
         }
         ui.separator();
-        if ui.button("預覽窗格 (Alt+P)").clicked() {
+        if ui
+            .add(egui::Button::new(t("預覽窗格")).shortcut_text("Alt+P"))
+            .clicked()
+        {
             actions.push(Action::TogglePreview);
             ui.close();
         }
+        ui.menu_button(t("所有快捷鍵"), shortcut_list);
     });
 }
 
+fn shortcut_list(ui: &mut Ui) {
+    egui::Grid::new("shortcuts")
+        .num_columns(2)
+        .spacing(vec2(24.0, 3.0))
+        .show(ui, |ui| {
+            for (action, keys) in [
+                ("新增／關閉頁籤", "Ctrl+T／Ctrl+W"),
+                ("放大／還原窗格", "雙擊頁籤"),
+                ("上一頁／下一頁", "Alt+←／Alt+→"),
+                ("上一層", "Alt+↑"),
+                ("重新整理", "F5"),
+                ("輸入路徑", "Ctrl+L"),
+                ("篩選", "Ctrl+F"),
+                ("詳細清單／中圖示／大圖示", "Ctrl+1／2／3"),
+                ("側邊欄", "Ctrl+B"),
+                ("預覽窗格", "Alt+P"),
+                ("加到最愛", "Ctrl+D"),
+                ("顯示隱藏項目", "Ctrl+H"),
+                ("複製／剪下／貼上", "Ctrl+C／X／V"),
+                ("刪除／永久刪除", "Delete／Shift+Delete"),
+                ("重新命名", "F2"),
+                ("新增資料夾", "Ctrl+Shift+N"),
+                ("全選／取消選取", "Ctrl+A／Esc"),
+            ] {
+                ui.label(t(action));
+                ui.weak(t(keys));
+                ui.end_row();
+            }
+        });
+}
 /// 即時篩選：未開啟時是放大鏡按鈕。
 fn filter(ui: &mut Ui, tab: &mut Tab, show_hidden: bool) {
     let Some(text) = tab.filter.as_mut() else {
-        if icon_button(ui, Icon::Search, true, "篩選 (Ctrl+F)") {
+        if icon_button(ui, Icon::Search, true, t("篩選 (Ctrl+F)")) {
             tab.open_filter();
         }
         return;
@@ -110,7 +157,7 @@ fn filter(ui: &mut Ui, tab: &mut Tab, show_hidden: bool) {
     let response = ui.add(
         egui::TextEdit::singleline(text)
             .id_salt(("filter", tab.id))
-            .hint_text("篩選…")
+            .hint_text(t("篩選…"))
             .desired_width((ui.available_width() - close_width - 8.0).max(0.0)),
     );
     let empty = text.trim().is_empty();
@@ -121,7 +168,7 @@ fn filter(ui: &mut Ui, tab: &mut Tab, show_hidden: bool) {
     if response.changed() {
         tab.prune_selection(show_hidden);
     }
-    let mut close = icon_button(ui, Icon::Close, true, "取消篩選 (Esc)");
+    let mut close = icon_button(ui, Icon::Close, true, t("取消篩選 (Esc)"));
     if response.lost_focus() {
         let (enter, escape) = ui.input(|i| {
             (
@@ -189,10 +236,10 @@ fn breadcrumbs(ui: &mut Ui, tab: &mut Tab, width: f32, zones: &mut Vec<Zone>) {
                         ui.weak("›");
                     }
                     let button = ui.button(name);
-                    zones.push(Zone {
-                        rect: button.rect.intersect(ui.clip_rect()),
-                        folder: part.clone(),
-                    });
+                    zones.push(Zone::folder(
+                        button.rect.intersect(ui.clip_rect()),
+                        part.clone(),
+                    ));
                     if button.clicked() {
                         target = Some(part.clone());
                     }

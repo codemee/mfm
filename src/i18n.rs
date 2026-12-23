@@ -1,0 +1,257 @@
+//! 介面語言（做法沿用 FEditor）：介面字串以中文原文當 key，英文從對照表查。
+//! 有參數的字串寫成 `{名稱}`，用 [`fill`] 代入。
+
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum LangChoice {
+    /// 中文系統用中文，其餘用英文。
+    #[default]
+    System,
+    Chinese,
+    English,
+}
+
+impl LangChoice {
+    /// 點一下按鈕時的下一個選項。
+    pub fn next(self) -> Self {
+        match self {
+            Self::System => Self::Chinese,
+            Self::Chinese => Self::English,
+            Self::English => Self::System,
+        }
+    }
+
+    /// 語言名稱用各自的語言寫，在看不懂的介面裡也找得到。
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::System => t("跟隨系統"),
+            Self::Chinese => "中文",
+            Self::English => "English",
+        }
+    }
+}
+
+static ENGLISH_MODE: AtomicBool = AtomicBool::new(false);
+
+/// 套用使用者的選擇；之後的每次繪製都會用新的語言。
+pub fn apply(choice: LangChoice) {
+    let english = match choice {
+        LangChoice::Chinese => false,
+        LangChoice::English => true,
+        LangChoice::System => {
+            !sys_locale::get_locale().is_some_and(|tag| tag.to_ascii_lowercase().starts_with("zh"))
+        }
+    };
+    ENGLISH_MODE.store(english, Ordering::Relaxed);
+}
+
+fn lookup(zh: &str) -> Option<&'static str> {
+    ENGLISH.iter().find(|(k, _)| *k == zh).map(|&(_, en)| en)
+}
+
+/// 目前語言的字串；英文模式查不到就退回中文。
+pub fn t(zh: &'static str) -> &'static str {
+    if ENGLISH_MODE.load(Ordering::Relaxed) {
+        lookup(zh).unwrap_or(zh)
+    } else {
+        zh
+    }
+}
+
+/// 翻譯範本後，把 `{名稱}` 換成對應的值。
+pub fn fill(template: &'static str, args: &[(&str, String)]) -> String {
+    args.iter()
+        .fold(t(template).to_owned(), |text, (name, value)| {
+            text.replace(&format!("{{{name}}}"), value)
+        })
+}
+
+const ENGLISH: &[(&str, &str)] = &[
+    // 主視窗
+    ("無法開啟：{error}", "Cannot open: {error}"),
+    (
+        "篩選中：{shown} / {total} 個項目",
+        "Filtered: {shown} of {total} items",
+    ),
+    ("{shown} 個項目", "{shown} items"),
+    ("　已選取 {count} 個", "  {count} selected"),
+    (
+        "　｜　窗格已放大，雙擊頁籤還原",
+        "  |  Pane zoomed, double-click the tab to restore",
+    ),
+    ("加到最愛", "Add to favorites"),
+    ("複製頁籤", "Duplicate tab"),
+    ("向右分割窗格", "Split right"),
+    ("向下分割窗格", "Split down"),
+    ("放大／還原窗格", "Zoom / restore pane"),
+    ("雙擊", "Double-click"),
+    ("關閉頁籤", "Close tab"),
+    ("新增資料夾", "New folder"),
+    ("新增頁籤 (Ctrl+T)", "New tab (Ctrl+T)"),
+    ("無法建立資料夾：{error}", "Cannot create folder: {error}"),
+    // 工具列與設定
+    (
+        "顯示／隱藏資料夾樹 (Ctrl+B)",
+        "Show / hide folder tree (Ctrl+B)",
+    ),
+    (
+        "顯示／隱藏預覽窗格 (Alt+P)",
+        "Show / hide preview pane (Alt+P)",
+    ),
+    (
+        "設定（語言、外觀、配色）",
+        "Settings (language, appearance, colors)",
+    ),
+    ("最小化視窗", "Minimize"),
+    ("最大化視窗", "Maximize"),
+    ("還原視窗", "Restore"),
+    ("關閉視窗", "Close"),
+    ("介面", "Interface"),
+    ("介面語言", "Language"),
+    (
+        "介面語言：{current}（點擊切換為「{next}」）",
+        "Language: {current} (click for {next})",
+    ),
+    ("外觀", "Appearance"),
+    (
+        "外觀：{current}（點擊切換為「{next}」）",
+        "Appearance: {current} (click for {next})",
+    ),
+    ("跟隨系統", "System"),
+    ("淺色", "Light"),
+    ("深色", "Dark"),
+    ("配色", "Colors"),
+    ("淺色配色", "Light scheme"),
+    ("深色配色", "Dark scheme"),
+    ("預設淺色", "Default light"),
+    ("沿用 FEditor 的配色", "Use FEditor's schemes"),
+    ("配色資料夾", "Themes folder"),
+    ("語法資料夾", "Syntax folder"),
+    // 預覽
+    ("預覽", "Preview"),
+    ("關閉預覽窗格 (Alt+P)", "Close preview pane (Alt+P)"),
+    ("選取項目即可預覽", "Select an item to preview"),
+    ("已選取 {count} 個項目", "{count} items selected"),
+    ("底色", "Background"),
+    ("跟隨配色", "From color scheme"),
+    ("白色", "White"),
+    ("灰色", "Gray"),
+    ("黑色", "Black"),
+    ("棋盤格（看透明圖片）", "Checkerboard (transparency)"),
+    ("大小合計", "Total size"),
+    ("檔案數量", "Files"),
+    ("　計算中…", "  counting…"),
+    ("修改日期", "Modified"),
+    ("沒有可用的預覽", "No preview available"),
+    ("（只顯示前 64 KB）", "(first 64 KB only)"),
+    // 側邊欄
+    ("快速存取", "Quick access"),
+    ("最愛", "Favorites"),
+    ("＋ 拖曳資料夾到此加入", "+ Drop a folder here"),
+    ("本機", "This PC"),
+    ("系統功能表…", "System menu…"),
+    ("上移", "Move up"),
+    ("下移", "Move down"),
+    ("從最愛移除", "Remove from favorites"),
+    ("在新頁籤開啟", "Open in new tab"),
+    ("Ctrl+點擊", "Ctrl+click"),
+    // 清單
+    ("資料夾", "Folder"),
+    ("檔案", "File"),
+    ("{extension} 檔案", "{extension} file"),
+    ("名稱", "Name"),
+    ("類型", "Type"),
+    ("大小", "Size"),
+    // 路徑列
+    ("上一頁 (Alt+←)", "Back (Alt+←)"),
+    ("下一頁 (Alt+→)", "Forward (Alt+→)"),
+    ("上一層 (Alt+↑)", "Up (Alt+↑)"),
+    ("重新整理 (F5)", "Refresh (F5)"),
+    ("檢視與排序", "View and sort"),
+    ("詳細清單", "Details"),
+    ("中圖示", "Medium icons"),
+    ("大圖示", "Large icons"),
+    ("依名稱", "By name"),
+    ("依修改日期", "By date modified"),
+    ("依類型", "By type"),
+    ("依大小", "By size"),
+    ("預覽窗格", "Preview pane"),
+    ("所有快捷鍵", "All shortcuts"),
+    ("新增／關閉頁籤", "New / close tab"),
+    ("雙擊頁籤", "Double-click tab"),
+    ("上一頁／下一頁", "Back / forward"),
+    ("上一層", "Up one level"),
+    ("重新整理", "Refresh"),
+    ("輸入路徑", "Edit path"),
+    ("篩選", "Filter"),
+    ("詳細清單／中圖示／大圖示", "Details / medium / large"),
+    ("側邊欄", "Sidebar"),
+    ("顯示隱藏項目", "Show hidden items"),
+    ("複製／剪下／貼上", "Copy / cut / paste"),
+    ("刪除／永久刪除", "Delete / delete permanently"),
+    ("重新命名", "Rename"),
+    ("全選／取消選取", "Select all / none"),
+    ("篩選 (Ctrl+F)", "Filter (Ctrl+F)"),
+    ("篩選…", "Filter…"),
+    ("取消篩選 (Esc)", "Clear filter (Esc)"),
+];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 取出程式（不含測試與註解）裡含中文的字串常值。
+    fn chinese_literals(source: &str) -> Vec<String> {
+        let source = source.split("#[cfg(test)]").next().unwrap_or_default();
+        let mut found = Vec::new();
+        for line in source.lines().filter(|l| !l.trim_start().starts_with("//")) {
+            let mut chars = line.chars();
+            while let Some(c) = chars.next() {
+                if c == '/' && chars.clone().next() == Some('/') {
+                    break;
+                }
+                if c != '"' {
+                    continue;
+                }
+                let mut literal = String::new();
+                while let Some(c) = chars.next() {
+                    match c {
+                        '"' => break,
+                        '\\' => literal.extend(chars.next()),
+                        c => literal.push(c),
+                    }
+                }
+                if literal
+                    .chars()
+                    .any(|c| ('\u{4e00}'..='\u{9fff}').contains(&c))
+                {
+                    found.push(literal);
+                }
+            }
+        }
+        found
+    }
+
+    #[test]
+    fn every_interface_string_has_english() {
+        let sources = [
+            include_str!("app.rs"),
+            include_str!("chrome.rs"),
+            include_str!("preview.rs"),
+            include_str!("settings.rs"),
+            include_str!("sidebar.rs"),
+            include_str!("views/details.rs"),
+            include_str!("views/pathbar.rs"),
+        ];
+        let missing: Vec<String> = sources
+            .iter()
+            .flat_map(|s| chinese_literals(s))
+            // 語言按鈕上的字和語言自己的名稱不翻譯
+            .filter(|s| s != "中" && s != "中文" && lookup(s).is_none())
+            .collect();
+        assert!(missing.is_empty(), "缺英文：{missing:#?}");
+    }
+}

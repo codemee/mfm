@@ -1,12 +1,16 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod app;
+mod chrome;
 mod config;
 mod dnd;
+mod feditor;
 mod fs;
+mod i18n;
 mod layout;
 mod platform;
 mod preview;
+mod settings;
 mod sidebar;
 mod tab;
 mod theme;
@@ -16,6 +20,8 @@ mod views;
 use eframe::egui;
 
 fn main() -> eframe::Result {
+    // 共用模組的介面字串也走 mfm 的翻譯表
+    egui_kit_tr::set_translator(i18n::t);
     // Intel 的 Vulkan 驅動在部分機器上會崩潰，預設改用 DX12；使用者仍可用 WGPU_BACKEND 覆寫。
     #[cfg(windows)]
     if std::env::var_os("WGPU_BACKEND").is_none() {
@@ -23,9 +29,14 @@ fn main() -> eframe::Result {
         unsafe { std::env::set_var("WGPU_BACKEND", "dx12") };
     }
     let config = config::Config::load();
+    let icon = eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon.png"))
+        .expect("內嵌的圖示一定讀得出來");
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("mfm")
+            .with_icon(icon)
+            // 主工具列兼任標題列
+            .with_decorations(!chrome::CUSTOM)
             // winit 內建的拖放拿不到游標位置，改由本程式自己註冊
             .with_drag_and_drop(false)
             .with_inner_size(config.window_size)

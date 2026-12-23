@@ -12,6 +12,7 @@ use notify::RecommendedWatcher;
 use serde::{Deserialize, Serialize};
 
 use crate::fs::{self, Entry, Listing, SortKey};
+use crate::views::marquee::Marquee;
 
 /// 連續的檔案變動（例如複製大量檔案）最多每隔這麼久重讀一次。
 const RELOAD_INTERVAL: Duration = Duration::from_millis(400);
@@ -34,6 +35,7 @@ pub enum View {
     #[default]
     Details,
     Grid,
+    Large,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -80,6 +82,9 @@ pub struct Tab {
     pub filter: Option<String>,
     #[serde(skip)]
     pub focus_filter: bool,
+    /// 進行中的滑鼠框選。
+    #[serde(skip)]
+    pub marquee: Option<Marquee>,
     /// 下次讀到這個項目時選取它；`true` 表示同時進入重新命名。
     #[serde(skip)]
     pub pending: Option<(PathBuf, bool)>,
@@ -117,6 +122,7 @@ impl Tab {
             renaming: None,
             filter: None,
             focus_filter: false,
+            marquee: None,
             pending: None,
             dirty: Arc::default(),
             loading: None,
@@ -229,6 +235,7 @@ impl Tab {
         self.path_edit = None;
         self.renaming = None;
         self.filter = None;
+        self.marquee = None;
         self.pending = None;
         self.loading = None;
         self.loaded = false;
@@ -357,7 +364,7 @@ impl Tab {
     pub fn row_step(&self) -> isize {
         match self.view {
             View::Details => 1,
-            View::Grid => self.columns.max(1) as isize,
+            View::Grid | View::Large => self.columns.max(1) as isize,
         }
     }
 

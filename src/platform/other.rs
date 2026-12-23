@@ -65,9 +65,21 @@ pub fn decode_ansi(bytes: &[u8]) -> Option<String> {
     Some(String::from_utf8_lossy(bytes).into_owned())
 }
 
+pub fn quick_access() -> Vec<std::path::PathBuf> {
+    Vec::new()
+}
+
 type Done = Box<dyn FnOnce() + Send>;
 
 pub fn init<T>(_frame: &T, _ctx: &eframe::egui::Context) {}
+
+pub fn set_max_button(_rect: eframe::egui::Rect, _pixels_per_point: f32) {}
+
+pub fn max_button_hovered() -> bool {
+    false
+}
+
+pub fn apply_window_icon() {}
 
 pub fn take_paste_request() -> bool {
     false
