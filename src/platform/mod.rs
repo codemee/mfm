@@ -28,11 +28,9 @@ mod other;
 #[cfg(not(any(windows, target_os = "macos")))]
 pub use self::other::*;
 
-/// 用系統預設程式開啟網址。
+/// 用系統預設程式開啟網址（Windows 的版本在 `windows` 模組）。
+#[cfg(not(windows))]
 pub fn open_url(url: &str) {
-    #[cfg(windows)]
-    open(Path::new(url));
-    #[cfg(not(windows))]
     {
         let program = if cfg!(target_os = "macos") {
             "open"

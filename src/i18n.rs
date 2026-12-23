@@ -160,8 +160,14 @@ const ENGLISH: &[(&str, &str)] = &[
     ("深棕色", "Dark brown"),
     ("深青色", "Dark teal"),
     ("棋盤格", "Checkerboard"),
-    ("無法排版預覽：只支援由數學式組成的 .tex，以下顯示原始碼", "No formatted preview: only math-only .tex files are supported; showing the source"),
-    ("無法排版預覽：這個 SVG 畫不出來，以下顯示原始碼", "No formatted preview: cannot draw this SVG; showing the source"),
+    (
+        "無法排版預覽：只支援由數學式組成的 .tex，以下顯示原始碼",
+        "No formatted preview: only math-only .tex files are supported; showing the source",
+    ),
+    (
+        "無法排版預覽：這個 SVG 畫不出來，以下顯示原始碼",
+        "No formatted preview: cannot draw this SVG; showing the source",
+    ),
     // Markdown 預覽
     ("複製這張圖（圖片、SVG）", "Copy this image (picture, SVG)"),
     ("原始碼", "Source"),
@@ -169,7 +175,10 @@ const ENGLISH: &[(&str, &str)] = &[
     ("圖太大", "The diagram is too large"),
     ("找不到可用的字型", "No usable font was found"),
     ("正在繪圖…", "Drawing…"),
-    ("Mermaid 圖畫不出來：{}", "Cannot draw this Mermaid diagram: {}"),
+    (
+        "Mermaid 圖畫不出來：{}",
+        "Cannot draw this Mermaid diagram: {}",
+    ),
     ("DOT 圖畫不出來：{}", "Cannot draw this DOT graph: {}"),
     ("數學式有誤：{}", "Cannot draw this formula: {}"),
     ("複製 Mermaid 原始碼", "Copy Mermaid source"),
@@ -183,12 +192,24 @@ const ENGLISH: &[(&str, &str)] = &[
     ("另存為 PNG…", "Save as PNG…"),
     ("另存為 PNG", "Save as PNG"),
     ("PNG 圖檔", "PNG image"),
-    ("複製這張圖（原始碼、文字、圖片、SVG）", "Copy this diagram (source, text, image, SVG)"),
-    ("另存這張圖（SVG、PNG 檔）", "Save this diagram (SVG or PNG file)"),
+    (
+        "複製這張圖（原始碼、文字、圖片、SVG）",
+        "Copy this diagram (source, text, image, SVG)",
+    ),
+    (
+        "另存這張圖（SVG、PNG 檔）",
+        "Save this diagram (SVG or PNG file)",
+    ),
     ("無法儲存檔案：{}", "Cannot save the file: {}"),
     ("複製 LaTeX 原始碼", "Copy LaTeX source"),
-    ("複製這個公式（LaTeX、圖片、SVG）", "Copy this formula (LaTeX, image, SVG)"),
-    ("另存這個公式（SVG、PNG 檔）", "Save this formula (SVG or PNG file)"),
+    (
+        "複製這個公式（LaTeX、圖片、SVG）",
+        "Copy this formula (LaTeX, image, SVG)",
+    ),
+    (
+        "另存這個公式（SVG、PNG 檔）",
+        "Save this formula (SVG or PNG file)",
+    ),
     ("[圖片] {}", "[Image] {}"),
     ("（只顯示前 64 KB）", "(first 64 KB only)"),
     // 側邊欄

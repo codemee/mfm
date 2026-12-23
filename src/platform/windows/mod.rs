@@ -77,8 +77,15 @@ pub fn is_folder(_path: &Path, meta: &std::fs::Metadata) -> bool {
 
 /// 用系統預設程式開啟。啟動外部程式可能耗時，放到背景執行緒。
 pub fn open(path: &Path) {
-    let file = wide(path);
-    let dir = path.parent().map(wide);
+    shell_open(wide(path), path.parent().map(wide));
+}
+
+/// 用系統預設程式開啟網址。
+pub fn open_url(url: &str) {
+    shell_open(wide(Path::new(url)), None);
+}
+
+fn shell_open(file: Vec<u16>, dir: Option<Vec<u16>>) {
     std::thread::spawn(move || unsafe {
         let com = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
         ShellExecuteW(

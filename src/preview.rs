@@ -87,6 +87,11 @@ pub fn set_markdown_host() {
             FONT.get_or_init(|| platform::diagram_font(true)).as_deref()
         },
         can_read: |path| !platform::is_online_only(path),
+        open_url: |_, url| {
+            if allowed_url(url) {
+                platform::open_url(url);
+            }
+        },
     });
 }
 
@@ -103,11 +108,12 @@ fn is_markdown(extension: &str) -> bool {
     matches!(extension, "md" | "markdown" | "mdown" | "mkd")
 }
 
-/// 預覽裡點到的連結。
-pub enum Link {
-    Url(String),
-    /// 本機的檔案或資料夾；只帶過去，不直接執行。
-    File(PathBuf),
+/// 只放行網頁和信箱，其他協定可能啟動任意程式。
+fn allowed_url(url: &str) -> bool {
+    let lower = url.trim().to_ascii_lowercase();
+    ["http://", "https://", "mailto:"]
+        .iter()
+        .any(|scheme| lower.starts_with(scheme))
 }
 
 /// 單純的底色選項：（代號, 名稱, 顏色），色票面板一列四個。
@@ -115,19 +121,47 @@ const BACKGROUNDS: [(&str, &str, Color32); 16] = [
     ("bg:white", "白色", Color32::from_rgb(0xff, 0xff, 0xff)),
     ("bg:black", "黑色", Color32::from_rgb(0x00, 0x00, 0x00)),
     ("bg:gray", "灰色", Color32::from_rgb(0x80, 0x80, 0x80)),
-    ("bg:light_gray", "淺灰色", Color32::from_rgb(0xd9, 0xd9, 0xd9)),
+    (
+        "bg:light_gray",
+        "淺灰色",
+        Color32::from_rgb(0xd9, 0xd9, 0xd9),
+    ),
     ("bg:cream", "米色", Color32::from_rgb(0xff, 0xf1, 0xd6)),
     ("bg:blue", "淺藍色", Color32::from_rgb(0xdc, 0xee, 0xff)),
     ("bg:green", "淺綠色", Color32::from_rgb(0xe3, 0xf4, 0xdf)),
     ("bg:pink", "淺粉色", Color32::from_rgb(0xff, 0xe4, 0xe8)),
-    ("bg:dark_gray", "深灰色", Color32::from_rgb(0x30, 0x34, 0x3b)),
+    (
+        "bg:dark_gray",
+        "深灰色",
+        Color32::from_rgb(0x30, 0x34, 0x3b),
+    ),
     ("bg:slate", "灰藍色", Color32::from_rgb(0x46, 0x55, 0x68)),
-    ("bg:dark_blue", "深藍色", Color32::from_rgb(0x14, 0x24, 0x3b)),
-    ("bg:dark_green", "深綠色", Color32::from_rgb(0x18, 0x36, 0x2b)),
-    ("bg:dark_purple", "深紫色", Color32::from_rgb(0x30, 0x22, 0x3d)),
+    (
+        "bg:dark_blue",
+        "深藍色",
+        Color32::from_rgb(0x14, 0x24, 0x3b),
+    ),
+    (
+        "bg:dark_green",
+        "深綠色",
+        Color32::from_rgb(0x18, 0x36, 0x2b),
+    ),
+    (
+        "bg:dark_purple",
+        "深紫色",
+        Color32::from_rgb(0x30, 0x22, 0x3d),
+    ),
     ("bg:dark_red", "深紅色", Color32::from_rgb(0x45, 0x23, 0x2c)),
-    ("bg:dark_brown", "深棕色", Color32::from_rgb(0x3d, 0x30, 0x26)),
-    ("bg:dark_teal", "深青色", Color32::from_rgb(0x0f, 0x34, 0x40)),
+    (
+        "bg:dark_brown",
+        "深棕色",
+        Color32::from_rgb(0x3d, 0x30, 0x26),
+    ),
+    (
+        "bg:dark_teal",
+        "深青色",
+        Color32::from_rgb(0x0f, 0x34, 0x40),
+    ),
 ];
 /// 看透明圖片用的棋盤格。
 const CHECKER: &str = "bg:checker";
@@ -241,9 +275,18 @@ impl Reason {
 
 enum Loaded {
     Image(Option<platform::Pixels>, Option<Reason>),
-    Text { text: String, truncated: bool },
-    Markdown { text: String, blocks: Vec<egui_kit_markdown::Block> },
-    Svg { pixels: platform::Pixels, text: String },
+    Text {
+        text: String,
+        truncated: bool,
+    },
+    Markdown {
+        text: String,
+        blocks: Vec<egui_kit_markdown::Block>,
+    },
+    Svg {
+        pixels: platform::Pixels,
+        text: String,
+    },
 }
 
 #[derive(Default)]
@@ -352,7 +395,8 @@ pub struct Preview {
     loading: Option<Receiver<Loaded>>,
     /// Markdown 顯示原始碼而不是排版後的樣子。
     raw_markdown: bool,
-    link: Option<Link>,
+    /// 點到的本機連結；只帶過去，不直接執行。
+    link: Option<PathBuf>,
     content: Content,
     /// （設定值, 系統是否深色, 顏色）。
     palette: Option<(String, bool, Palette)>,
@@ -665,7 +709,7 @@ impl Preview {
     }
 
     /// 取走這一幀點到的連結。
-    pub fn take_link(&mut self) -> Option<Link> {
+    pub fn take_link(&mut self) -> Option<PathBuf> {
         self.link.take()
     }
 
@@ -675,7 +719,8 @@ impl Preview {
         self.palette = None;
         if let Content::Text { job, .. }
         | Content::Markdown { job, .. }
-        | Content::Svg { job, .. } = &mut self.content {
+        | Content::Svg { job, .. } = &mut self.content
+        {
             *job = None;
         }
     }
@@ -690,8 +735,8 @@ impl Preview {
         } else {
             ui.visuals().faint_bg_color
         };
-        let button = swatch(ui, &self.colors, vec2(16.0, 16.0), false, follow)
-            .on_hover_text(t("底色"));
+        let button =
+            swatch(ui, &self.colors, vec2(16.0, 16.0), false, follow).on_hover_text(t("底色"));
         egui::Popup::menu(&button)
             .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
             .show(|ui| {
@@ -776,8 +821,9 @@ impl Preview {
             let palette = palette(&self.colors, dark, &self.prefs);
             self.palette = Some((self.colors.clone(), dark, palette));
             if let Content::Text { job, .. }
-        | Content::Markdown { job, .. }
-        | Content::Svg { job, .. } = &mut self.content {
+            | Content::Markdown { job, .. }
+            | Content::Svg { job, .. } = &mut self.content
+            {
                 *job = None;
             }
         }
@@ -871,19 +917,11 @@ impl Preview {
                         }
                         let base = entry.path.parent();
                         egui_kit_markdown::show(ui, blocks, base, 0, sync);
-                        if let Some(url) = egui_kit_markdown::take_clicked_link(ui.ctx()) {
-                            self.link = match egui_kit_markdown::classify_link(&url, base) {
-                                egui_kit_markdown::LinkTarget::File(path) => Some(Link::File(path)),
-                                egui_kit_markdown::LinkTarget::Browser => {
-                                    // 只放行網頁和信箱，其他協定可能啟動任意程式
-                                    let lower = url.to_ascii_lowercase();
-                                    ["http://", "https://", "mailto:"]
-                                        .iter()
-                                        .any(|scheme| lower.starts_with(scheme))
-                                        .then_some(Link::Url(url))
-                                }
-                                egui_kit_markdown::LinkTarget::Anchor => None,
-                            };
+                        if let Some(url) = egui_kit_markdown::take_clicked_link(ui.ctx())
+                            && let egui_kit_markdown::LinkTarget::File(path) =
+                                egui_kit_markdown::classify_link(&url, base)
+                        {
+                            self.link = Some(path);
                         }
                     }
                 }
@@ -944,7 +982,9 @@ mod tests {
             let extension = name.rsplit_once('.').map_or("", |(_, e)| e);
             match load(&path, false, extension) {
                 Loaded::Image(_, reason) => reason,
-                Loaded::Text { .. } | Loaded::Markdown { .. } | Loaded::Svg { .. } => panic!("{name} 不該是文字"),
+                Loaded::Text { .. } | Loaded::Markdown { .. } | Loaded::Svg { .. } => {
+                    panic!("{name} 不該是文字")
+                }
             }
         };
         for name in ["a.pdf", "a.png", "a.txt", "a.zip", "a"] {
@@ -982,12 +1022,26 @@ mod tests {
             load(&path, false, name.rsplit_once('.').map_or("", |(_, e)| e))
         };
         let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10"><rect width="20" height="10"/></svg>"#;
-        assert!(matches!(loaded("a.svg", svg), Loaded::Svg { pixels: (256, 128, _), .. }));
+        assert!(matches!(
+            loaded("a.svg", svg),
+            Loaded::Svg {
+                pixels: (256, 128, _),
+                ..
+            }
+        ));
         assert!(matches!(loaded("b.svg", "<svg"), Loaded::Text { .. }));
-        assert!(matches!(loaded("a.tex", "$$x^2$$"), Loaded::Markdown { blocks, .. } if blocks.len() == 1));
-        assert!(matches!(loaded("b.tex", "\\documentclass{article}"), Loaded::Text { .. }));
+        assert!(
+            matches!(loaded("a.tex", "$$x^2$$"), Loaded::Markdown { blocks, .. } if blocks.len() == 1)
+        );
+        assert!(matches!(
+            loaded("b.tex", "\\documentclass{article}"),
+            Loaded::Text { .. }
+        ));
         for name in ["a.mmd", "a.dot"] {
-            assert!(matches!(loaded(name, "a -> b"), Loaded::Markdown { .. }), "{name}");
+            assert!(
+                matches!(loaded(name, "a -> b"), Loaded::Markdown { .. }),
+                "{name}"
+            );
         }
         std::fs::remove_dir_all(dir).unwrap();
     }
@@ -1000,8 +1054,27 @@ mod tests {
             .map(|b| b.0)
             .collect();
         for (id, _, _) in BACKGROUNDS {
-            let expected = id == "bg:black" || id == "bg:gray" || id == "bg:slate" || id.starts_with("bg:dark_");
+            let expected = id == "bg:black"
+                || id == "bg:gray"
+                || id == "bg:slate"
+                || id.starts_with("bg:dark_");
             assert_eq!(dark.contains(&id), expected, "{id}");
+        }
+    }
+
+    #[test]
+    fn only_web_and_mail_links_are_opened() {
+        for url in ["http://a", "HTTPS://a/b", " mailto:a@b.c"] {
+            assert!(allowed_url(url), "{url}");
+        }
+        for url in [
+            "file:///C:/a.exe",
+            "ms-settings:",
+            "javascript:alert(1)",
+            "vscode://x",
+            "a.exe",
+        ] {
+            assert!(!allowed_url(url), "{url}");
         }
     }
 

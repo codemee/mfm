@@ -15,7 +15,7 @@ use crate::dnd::{self, Effect, Zone};
 use crate::i18n::{fill, t};
 use crate::layout;
 use crate::platform::{self, ContextMenu, MenuTarget, Shortcut, tip};
-use crate::preview::{Link, Preview};
+use crate::preview::Preview;
 use crate::settings::{self, Prefs};
 use crate::sidebar::Sidebar;
 use crate::tab::{Tab, View};
@@ -845,10 +845,8 @@ impl App {
                 close
             });
         self.preview_width = panel.response.rect.width();
-        match self.preview.take_link() {
-            Some(Link::Url(url)) => platform::open_url(&url),
-            Some(Link::File(path)) => self.reveal(&path),
-            None => {}
+        if let Some(path) = self.preview.take_link() {
+            self.reveal(&path);
         }
         if panel.inner {
             self.show_preview = false;
