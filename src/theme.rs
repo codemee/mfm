@@ -16,6 +16,8 @@ pub fn apply(ctx: &egui::Context, light: Option<&Scheme>, dark: &Scheme) {
             style.spacing.item_spacing = vec2(6.0, 4.0);
             style.spacing.button_padding = vec2(6.0, 3.0);
             style.interaction.selectable_labels = false;
+            // 捲到底就停住，不回彈；慣性捲動保留
+            style.spacing.scroll.kinetic.rubber_band = false;
         });
     }
     ctx.request_repaint();
@@ -196,4 +198,24 @@ pub fn icon_response(ui: &mut Ui, icon: Icon, enabled: bool, tooltip: &str) -> e
             .add(egui::Shape::line(points, Stroke::new(1.4, color)));
     }
     response.on_hover_text(tooltip)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::feditor::scheme;
+
+    #[test]
+    fn scrolling_never_rubber_bands() {
+        let ctx = egui::Context::default();
+        let before = ctx.style_of(Theme::Light).spacing.scroll.kinetic;
+        let schemes = scheme::combined(&[]);
+        apply(&ctx, None, scheme::pick(&schemes, true, ""));
+        for theme in [Theme::Light, Theme::Dark] {
+            let kinetic = ctx.style_of(theme).spacing.scroll.kinetic;
+            assert!(!kinetic.rubber_band);
+            // 慣性捲動沿用 egui 的設定
+            assert_eq!(kinetic.decay_time, before.decay_time);
+        }
+    }
 }
