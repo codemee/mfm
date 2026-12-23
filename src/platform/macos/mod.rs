@@ -13,6 +13,7 @@ mod places;
 mod responder;
 mod text;
 mod thumbnail;
+mod title_bar;
 mod transfer;
 
 use std::cell::RefCell;
@@ -36,6 +37,7 @@ pub use icons::{file_icon, shell_info};
 pub use places::{drives, quick_access};
 pub use text::decode_ansi;
 pub use thumbnail::{is_online_only, thumbnail};
+pub use title_bar::{title_bar_double_clicked, title_bar_inset};
 
 use crate::i18n::{fill, t};
 
@@ -86,6 +88,9 @@ pub fn init(frame: &impl HasWindowHandle, ctx: &egui::Context) {
             dragdrop::install(view, mtm);
         }
         MAIN_WINDOW.set(Some(window));
+        if let Some(mtm) = MainThreadMarker::new() {
+            title_bar::attach(true, mtm);
+        }
     }
 }
 

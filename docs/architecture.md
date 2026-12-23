@@ -108,6 +108,7 @@ build.rs            Windows 內嵌圖示，macOS 內嵌 Info.plist
 | `clipboard.rs`、`dragdrop.rs` | 剪貼簿與拖放 |
 | `context_menu.rs`、`responder.rs` | 右鍵功能表，以及服務、快速查看需要的回應鏈物件 |
 | `hook.rs` | 主視窗的事件掛鉤 |
+| `title_bar.rs` | 工具列兼任標題列 |
 | `icons.rs`、`thumbnail.rs`、`places.rs`、`text.rs` | 圖示、縮圖、磁碟與側邊欄、舊編碼文字 |
 
 - **檔案操作**：用 `copyfile` 複製（APFS 上直接 clone）。先寫到 `.mfm-*.partial` 暫存檔，完成後用 `renamex_np` 的 `RENAME_EXCL` 改名，目標已存在就失敗，不會覆蓋。
@@ -116,6 +117,7 @@ build.rs            Windows 內嵌圖示，macOS 內嵌 Info.plist
 - **服務**：`NSWindow` 不會把服務的查詢傳給下一個回應者，所以 `Responder` 插在 winit 的視圖和視窗之間。
 - **取得資訊**：呼叫 Finder 提供的 `Finder/Show Info` 服務，不需要自動化權限。
 - **拖放**：蓋一層透明視圖接收拖放，`hitTest:` 回傳 nil 讓滑鼠事件穿過去。拖曳會吃掉放開滑鼠的事件，結束後要補送給 egui。mfm 作為來源時不刪除檔案，搬移由放下的一方完成。
+- **標題列**：做法與 [FEditor](https://github.com/codemee/feditor/blob/main/docs/macos-titlebar.md) 相同。系統標題列設成透明，掛一條空的 `NSToolbar`（`unifiedCompact`），紅黃綠按鈕由系統置中在離上緣 20 點處，工具列的上下內縮據此計算，左邊留 78 點。全螢幕時收回留白並拿掉 `NSToolbar`，否則它會滑出來蓋住工具列。雙擊讀取 `AppleActionOnDoubleClick`；「填滿」沒有公開的 API，當成縮放。
 - **同一磁碟**：比較裝置編號；查不到時當成不同磁碟，也就是複製。
 - **系統資料夾名稱**：執行檔內嵌的 `Info.plist` 設定 `CFBundleAllowMixedLocalizations`，「下載項目」等名稱才會依系統語言顯示。
 

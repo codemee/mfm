@@ -69,6 +69,16 @@ pub fn max_button_hovered() -> bool {
     false
 }
 
+/// 主工具列左邊要留給系統視窗按鈕的寬度。
+pub fn title_bar_inset() -> f32 {
+    0.0
+}
+
+/// 雙擊工具列空白處；回傳 `false` 表示由介面切換最大化。
+pub fn title_bar_double_clicked() -> bool {
+    false
+}
+
 pub fn apply_window_icon() {}
 
 pub fn take_paste_request() -> bool {

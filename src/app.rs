@@ -698,7 +698,11 @@ impl App {
             frame.inner_margin.top = 0;
             frame.inner_margin.bottom = 0;
             frame.inner_margin.right = 0;
+        } else if chrome::TRANSPARENT {
+            frame.inner_margin.top = chrome::TRANSPARENT_MARGIN as i8;
+            frame.inner_margin.bottom = chrome::TRANSPARENT_MARGIN as i8;
         }
+        let margin = frame.inner_margin;
         egui::Panel::top("toolbar")
             .frame(frame)
             .show_separator_line(false)
@@ -706,12 +710,21 @@ impl App {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = chrome::BUTTON_GAP;
                     ui.set_min_height(chrome::BAR_HEIGHT);
-                    if chrome::CUSTOM {
-                        let bar = egui::Rect::from_min_size(
+                    if chrome::EXTENDED {
+                        let mut bar = egui::Rect::from_min_size(
                             ui.cursor().min,
                             egui::vec2(ui.available_width(), chrome::BAR_HEIGHT),
                         );
+                        if chrome::TRANSPARENT {
+                            // 連同邊緣的內縮都可以拖曳
+                            bar += margin;
+                        }
                         chrome::drag_area(ui, bar);
+                    }
+                    if chrome::TRANSPARENT {
+                        ui.add_space(platform::title_bar_inset());
+                    }
+                    if chrome::CUSTOM {
                         chrome::app_icon(ui);
                     }
                     let hint = tip(t("顯示／隱藏資料夾樹"), Shortcut::Sidebar);

@@ -37,6 +37,10 @@ fn main() -> eframe::Result {
             .with_icon(icon)
             // 主工具列兼任標題列
             .with_decorations(!chrome::CUSTOM)
+            // 以下三項只在 macOS 有作用：內容延伸到標題列底下，標題列不畫底色與文字
+            .with_fullsize_content_view(chrome::TRANSPARENT)
+            .with_titlebar_shown(!chrome::TRANSPARENT)
+            .with_title_shown(!chrome::TRANSPARENT)
             // winit 內建的拖放拿不到游標位置，改由本程式自己註冊
             .with_drag_and_drop(false)
             .with_inner_size(config.window_size)

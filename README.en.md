@@ -53,7 +53,7 @@ macOS asks for permission the first time you browse folders such as Desktop, Doc
 
 ## Toolbar
 
-On Windows the title bar doubles as the toolbar: drag an empty spot to move the window, double-click to maximize or restore. macOS uses the system title bar with the toolbar below it.
+The title bar doubles as the toolbar. Drag an empty spot to move the window; double-click to maximize or restore. macOS keeps its red, yellow and green buttons on the left, and double-clicking follows your choice in System Settings → Desktop & Dock.
 
 | Button | Does | Windows | macOS |
 |:-:|---|---|---|

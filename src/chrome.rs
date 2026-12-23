@@ -1,7 +1,9 @@
 //! 兼任視窗標題列的主工具列：尺寸、按鈕與圖示都和 FEditor 一致。
 //!
-//! Windows 拿掉系統標題列後自繪（原生行為見 `platform/windows/frame.rs`）；
-//! 其他平台保留系統標題列，只畫工具列。
+//! - Windows：拿掉系統標題列後自繪（原生行為見 `platform/windows/frame.rs`）。
+//! - macOS：系統標題列透明，工具列畫在它底下，左邊讓出紅黃綠按鈕
+//!   （見 `platform/macos/title_bar.rs`）。
+//! - 其他平台：保留系統標題列，只畫工具列。
 
 use eframe::egui::{
     self, Color32, CornerRadius, Pos2, Rect, Response, Sense, Shape, Stroke, StrokeKind, Ui,
@@ -11,7 +13,12 @@ use eframe::egui::{
 use crate::i18n::{LangChoice, t};
 use crate::platform;
 
+/// 自繪視窗按鈕。
 pub const CUSTOM: bool = cfg!(windows);
+/// 內容延伸到透明的系統標題列底下。
+pub const TRANSPARENT: bool = cfg!(target_os = "macos");
+/// 工具列兼任標題列。
+pub const EXTENDED: bool = CUSTOM || TRANSPARENT;
 
 /// 工具列按鈕的邊長。
 pub const BUTTON_SIZE: f32 = 34.0;
@@ -28,6 +35,10 @@ pub const BAR_HEIGHT: f32 = if CUSTOM {
 } else {
     BUTTON_SIZE
 };
+
+/// 透明標題列時工具列上下的內縮。系統把紅黃綠按鈕的中線放在離視窗上緣 20 點，
+/// 工具列按鈕要對齊同一條線。
+pub const TRANSPARENT_MARGIN: f32 = 20.0 - BAR_HEIGHT / 2.0;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Icon {
@@ -226,7 +237,7 @@ fn is_maximized(ctx: &egui::Context) -> bool {
     ctx.input(|i| i.viewport().maximized.unwrap_or(false))
 }
 
-/// 整條工具列可以拖曳視窗、雙按切換最大化。要在工具列的其他元件**之前**呼叫。
+/// 整條工具列可以拖曳視窗、雙按切換最大化（macOS 依系統設定）。要在工具列的其他元件**之前**呼叫。
 pub fn drag_area(ui: &mut Ui, rect: Rect) {
     let response = ui.interact(
         rect,
@@ -237,7 +248,7 @@ pub fn drag_area(ui: &mut Ui, rect: Rect) {
     if response.drag_started_by(egui::PointerButton::Primary) {
         ctx.send_viewport_cmd(ViewportCommand::StartDrag);
     }
-    if response.double_clicked() {
+    if response.double_clicked() && !platform::title_bar_double_clicked() {
         ctx.send_viewport_cmd(ViewportCommand::Maximized(!is_maximized(ctx)));
     }
 }
