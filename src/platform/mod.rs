@@ -1,6 +1,6 @@
 //! 平台相關功能。上層只使用這裡匯出的介面，不自行判斷平台。
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 mod keys;
 pub use keys::{COMMAND_PREFIX, Shortcut, hint, pressed, tip};
@@ -27,3 +27,64 @@ pub use self::macos::*;
 mod other;
 #[cfg(not(any(windows, target_os = "macos")))]
 pub use self::other::*;
+
+/// `sources` 是否都和 `folder` 在同一個磁碟。只看路徑，不存取磁碟。
+#[cfg(windows)]
+pub fn same_volume(sources: &[PathBuf], folder: &Path) -> bool {
+    let volume = |path: &Path| match path.components().next()? {
+        std::path::Component::Prefix(prefix) => {
+            Some(prefix.as_os_str().to_string_lossy().to_lowercase())
+        }
+        _ => None,
+    };
+    sources.iter().all(|s| volume(s) == volume(folder))
+}
+
+/// `sources` 是否都和 `folder` 在同一個磁碟；查不到時當成不同磁碟（複製比較安全）。
+///
+/// 拖曳移動時會不斷呼叫，短時間內重複的查詢沿用上次的結果。
+#[cfg(not(windows))]
+pub fn same_volume(sources: &[PathBuf], folder: &Path) -> bool {
+    use std::cell::RefCell;
+    use std::os::unix::fs::MetadataExt;
+    use std::time::{Duration, Instant};
+
+    type Query = (Vec<PathBuf>, PathBuf);
+    thread_local! {
+        static LAST: RefCell<Option<(Query, Instant, bool)>> = const { RefCell::new(None) };
+    }
+    // 同一個資料夾裡的項目只需要查一次
+    let mut parents: Vec<PathBuf> = sources
+        .iter()
+        .map(|s| s.parent().unwrap_or(s).to_path_buf())
+        .collect();
+    parents.sort_unstable();
+    parents.dedup();
+    let query = (parents, folder.to_path_buf());
+    let known = LAST.with_borrow(|last| match last {
+        Some((q, at, same)) if *q == query && at.elapsed() < Duration::from_secs(2) => Some(*same),
+        _ => None,
+    });
+    if let Some(same) = known {
+        return same;
+    }
+    let device = |path: &Path| path.metadata().ok().map(|m| m.dev());
+    let target = device(folder);
+    let same = target.is_some() && query.0.iter().all(|p| device(p) == target);
+    LAST.set(Some((query, Instant::now(), same)));
+    same
+}
+
+#[cfg(all(test, not(windows)))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn compares_volumes() {
+        let temp = std::env::temp_dir();
+        assert!(same_volume(&[temp.join("a"), temp.join("b")], &temp));
+        // `/dev` 一定是另一個檔案系統
+        assert!(!same_volume(&[temp.join("a")], Path::new("/dev")));
+        assert!(!same_volume(&[temp.join("a")], Path::new("/不存在")));
+    }
+}

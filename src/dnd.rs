@@ -3,10 +3,12 @@
 //! 作業系統的拖放通知發生在繪製之外，所以介面每一幀公布「哪塊區域代表哪個資料夾」，
 //! 平台層收到通知時據此查詢，放下的結果再排隊交給介面處理。
 
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use eframe::egui::{Pos2, Rect};
+
+use crate::platform;
 
 /// 可以放下檔案的區域。後面的項目蓋在前面的上面。
 pub struct Zone {
@@ -67,22 +69,15 @@ fn state() -> std::sync::MutexGuard<'static, State> {
     STATE.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// 按住的修飾鍵。
+/// 按住的修飾鍵，以 Windows 的名稱表示；macOS 為 Option（複製）與 Command（搬移）。
 #[derive(Clone, Copy, Default)]
 pub struct Keys {
     pub ctrl: bool,
     pub shift: bool,
 }
 
-fn volume(path: &Path) -> Option<String> {
-    match path.components().next()? {
-        Component::Prefix(prefix) => Some(prefix.as_os_str().to_string_lossy().to_lowercase()),
-        _ => None,
-    }
-}
-
 /// 把 `sources` 放進 `folder` 應該搬移、複製還是不允許。
-/// 規則與檔案總管相同：同一磁碟預設搬移，不同磁碟預設複製，`Ctrl` 複製、`Shift` 搬移。
+/// 同一磁碟預設搬移，不同磁碟預設複製；`keys` 可以指定複製或搬移。
 fn decide(sources: &[PathBuf], folder: &Path, keys: Keys) -> Option<Effect> {
     // 不能放到自己或自己的子資料夾裡
     if sources.is_empty() || sources.iter().any(|s| folder.starts_with(s)) {
@@ -92,7 +87,7 @@ fn decide(sources: &[PathBuf], folder: &Path, keys: Keys) -> Option<Effect> {
         (true, true) => return None,
         (true, false) => false,
         (false, true) => true,
-        (false, false) => sources.iter().all(|s| volume(s) == volume(folder)),
+        (false, false) => platform::same_volume(sources, folder),
     };
     // 搬到原本的位置等於沒有動作
     if moving && sources.iter().all(|s| s.parent() == Some(folder)) {

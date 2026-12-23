@@ -3,13 +3,14 @@
 //! egui 只在剪貼簿有文字或圖片時才回報 `⌘V`，只有檔案時不一定有事件，
 //! 所以在事件送進視窗之前先看一次。`Control`＋點擊也在這裡換成右鍵。
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::ptr::NonNull;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use block2::RcBlock;
 use eframe::egui;
+use objc2::Message;
 use objc2::rc::Retained;
 use objc2_app_kit::{NSEvent, NSEventMask, NSEventModifierFlags, NSEventType};
 
@@ -23,6 +24,15 @@ pub fn take_paste_request() -> bool {
 
 pub(super) fn context() -> Option<&'static egui::Context> {
     CONTEXT.get()
+}
+
+thread_local! {
+    /// 最近一次按下左鍵的事件，開始拖曳時要交給系統。
+    static MOUSE_DOWN: RefCell<Option<Retained<NSEvent>>> = const { RefCell::new(None) };
+}
+
+pub(super) fn last_mouse_down() -> Option<Retained<NSEvent>> {
+    MOUSE_DOWN.with_borrow(|event| event.clone())
 }
 
 /// 實體鍵盤上 V 的位置，輸入法沒有回報拉丁字母時使用。
@@ -88,6 +98,7 @@ pub(super) fn install(window: isize, ctx: egui::Context) {
                 .modifierFlags()
                 .contains(NSEventModifierFlags::Control);
             converting.set(control);
+            MOUSE_DOWN.set(Some(event.retain()));
             control
                 .then(|| as_right_click(event, NSEventType::RightMouseDown))
                 .flatten()

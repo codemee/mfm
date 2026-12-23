@@ -4,6 +4,7 @@ mod clipboard;
 mod compress;
 mod context_menu;
 mod dialogs;
+mod dragdrop;
 mod fileops;
 mod hook;
 mod icons;
@@ -28,6 +29,7 @@ pub use clipboard::{
     clipboard_clear, clipboard_cut, clipboard_get, clipboard_sequence, clipboard_set,
 };
 pub use context_menu::ContextMenu;
+pub use dragdrop::start_drag;
 pub use fileops::{delete, rename, transfer};
 pub use hook::take_paste_request;
 pub use icons::{file_icon, shell_info};
@@ -81,6 +83,7 @@ pub fn init(frame: &impl HasWindowHandle, ctx: &egui::Context) {
         hook::install(window.windowNumber(), ctx.clone());
         if let Some(mtm) = MainThreadMarker::new() {
             responder::install(view, mtm);
+            dragdrop::install(view, mtm);
         }
         MAIN_WINDOW.set(Some(window));
     }
@@ -93,8 +96,6 @@ pub fn max_button_hovered() -> bool {
 }
 
 pub fn apply_window_icon() {}
-
-pub fn start_drag(_paths: Vec<std::path::PathBuf>) {}
 
 /// 主視窗；只能在主執行緒取得。
 fn main_window() -> Option<Retained<NSWindow>> {

@@ -119,11 +119,11 @@ pub(super) fn large_icon(path: &Path, size: usize) -> Option<Pixels> {
     image_pixels(&NSWorkspace::sharedWorkspace().iconForFile(&text), size)
 }
 
-/// 功能表用的小圖示。
-pub(super) fn menu_icon(path: &Path) -> Option<Retained<NSImage>> {
+/// 給系統介面（功能表、拖曳）用的圖示，邊長為 `size` 點。
+pub(super) fn sized_icon(path: &Path, size: f64) -> Option<Retained<NSImage>> {
     let text = NSString::from_str(path.to_str()?);
     let icon = NSWorkspace::sharedWorkspace().iconForFile(&text);
-    icon.setSize(CGSize::new(16.0, 16.0));
+    icon.setSize(CGSize::new(size, size));
     Some(icon)
 }
 

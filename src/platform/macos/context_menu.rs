@@ -313,7 +313,7 @@ fn application_menu(
     let (default, apps) = applications(paths);
     let add = |title: &str, app: &Path| {
         let item = builder.add(title, Command::OpenWith(app.to_path_buf()));
-        item.setImage(icons::menu_icon(app).as_deref());
+        item.setImage(icons::sized_icon(app, 16.0).as_deref());
     };
     if let Some((name, app)) = apps.iter().find(|(_, app)| Some(app) == default.as_ref()) {
         add(&fill("{name}（預設）", &[("name", name.clone())]), app);
