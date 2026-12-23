@@ -508,10 +508,7 @@ impl App {
         let sequence = platform::clipboard_sequence();
         if sequence != self.clipboard_seen {
             self.clipboard_seen = sequence;
-            self.cut = match platform::clipboard_get() {
-                Some((paths, true)) => paths.into_iter().collect(),
-                _ => HashSet::new(),
-            };
+            self.cut = platform::clipboard_cut().into_iter().collect();
         }
     }
 

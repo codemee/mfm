@@ -26,7 +26,9 @@ use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 use windows::core::{PCWSTR, w};
 
-pub use clipboard::{clipboard_clear, clipboard_get, clipboard_sequence, clipboard_set};
+pub use clipboard::{
+    clipboard_clear, clipboard_cut, clipboard_get, clipboard_sequence, clipboard_set,
+};
 pub use context_menu::ContextMenu;
 pub use dragdrop::start_drag;
 pub use fileops::{delete, rename, transfer};

@@ -93,6 +93,11 @@ pub fn clipboard_get() -> Option<(Vec<std::path::PathBuf>, bool)> {
     None
 }
 
+/// 「剪下」中的檔案。
+pub fn clipboard_cut() -> Vec<std::path::PathBuf> {
+    Vec::new()
+}
+
 pub fn clipboard_clear() {}
 
 pub fn clipboard_sequence() -> u32 {

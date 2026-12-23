@@ -1,16 +1,26 @@
 //! macOS 平台層。
 
+mod clipboard;
 mod dialogs;
 mod fileops;
+mod hook;
 mod main_loop;
 mod transfer;
 
+use std::cell::RefCell;
 use std::path::Path;
 
+use eframe::egui;
 use objc2::rc::Retained;
+use objc2_app_kit::{NSView, NSWindow};
 use objc2_foundation::{NSNumber, NSURL, NSURLIsPackageKey};
+use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
+pub use clipboard::{
+    clipboard_clear, clipboard_cut, clipboard_get, clipboard_sequence, clipboard_set,
+};
 pub use fileops::{delete, rename, transfer};
+pub use hook::take_paste_request;
 
 use super::MenuTarget;
 
@@ -79,7 +89,23 @@ pub fn quick_access() -> Vec<std::path::PathBuf> {
     Vec::new()
 }
 
-pub fn init<T>(_frame: &T, _ctx: &eframe::egui::Context) {}
+thread_local! {
+    /// 主視窗；只在主執行緒存取。
+    static MAIN_WINDOW: RefCell<Option<Retained<NSWindow>>> = const { RefCell::new(None) };
+}
+
+/// 主視窗建立後呼叫一次。
+pub fn init(frame: &impl HasWindowHandle, ctx: &egui::Context) {
+    let Ok(RawWindowHandle::AppKit(handle)) = frame.window_handle().map(|h| h.as_raw()) else {
+        return;
+    };
+    // SAFETY: winit 給的是有效的 NSView，而且這裡是主執行緒
+    let view = unsafe { handle.ns_view.cast::<NSView>().as_ref() };
+    if let Some(window) = view.window() {
+        hook::install(window.windowNumber(), ctx.clone());
+        MAIN_WINDOW.set(Some(window));
+    }
+}
 
 pub fn set_max_button(_rect: eframe::egui::Rect, _pixels_per_point: f32) {}
 
@@ -88,24 +114,6 @@ pub fn max_button_hovered() -> bool {
 }
 
 pub fn apply_window_icon() {}
-
-pub fn take_paste_request() -> bool {
-    false
-}
-
-pub fn clipboard_set(_paths: &[std::path::PathBuf], _cut: bool) -> bool {
-    false
-}
-
-pub fn clipboard_get() -> Option<(Vec<std::path::PathBuf>, bool)> {
-    None
-}
-
-pub fn clipboard_clear() {}
-
-pub fn clipboard_sequence() -> u32 {
-    0
-}
 
 pub fn start_drag(_paths: Vec<std::path::PathBuf>) {}
 

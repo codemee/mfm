@@ -146,6 +146,14 @@ pub fn clipboard_get() -> Option<(Vec<PathBuf>, bool)> {
     }
 }
 
+/// 「剪下」中的檔案。
+pub fn clipboard_cut() -> Vec<PathBuf> {
+    match clipboard_get() {
+        Some((paths, true)) => paths,
+        _ => Vec::new(),
+    }
+}
+
 pub fn clipboard_clear() {
     if let Some(_clipboard) = Clipboard::open() {
         unsafe {
