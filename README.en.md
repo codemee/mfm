@@ -136,6 +136,8 @@ Press ![view](docs/images/icon-view.png) to choose the view and sort order. In t
 
 ## Preview pane
 
+![Markdown preview](docs/images/preview.en.png)
+
 | Selection | Shows | "Source" button |
 |---|---|:-:|
 | Markdown (`.md`, `.markdown`, `.mdown`, `.mkd`) | The formatted document: tables, highlighted code, images, math, Mermaid and DOT diagrams | Yes |
@@ -156,9 +158,9 @@ Press ![view](docs/images/icon-view.png) to choose the view and sort order. In t
 Point at a diagram, formula or SVG and two buttons appear at its top right (right-click opens the same menu):
 
 | Button | Offers |
-|---|---|
-| Copy | Source, picture, SVG (diagrams also offer the text inside them) |
-| Save | SVG or PNG file |
+|:-:|---|
+| ![copy](docs/images/icon-copy.png) | Copy the source, picture or SVG (diagrams also offer the text inside them) |
+| ![save](docs/images/icon-save.png) | Save as an SVG or PNG file |
 
 ### Links in a preview
 
@@ -171,7 +173,9 @@ Point at a diagram, formula or SVG and two buttons appear at its top right (righ
 
 ### Background
 
-The small swatch at the top right picks the background, handy for transparent images: follow scheme, 16 colors, or checkerboard. Dark backgrounds switch to light text.
+The small swatch at the top right picks the background, handy for transparent images: From color scheme, 16 colors, or checkerboard. Dark backgrounds switch to light text.
+
+![background swatches](docs/images/preview-colors.en.png)
 
 ### When only an icon can be shown
 
