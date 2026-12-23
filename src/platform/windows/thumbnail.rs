@@ -10,7 +10,8 @@ use windows::Win32::System::Com::{
     COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize, IBindCtx,
 };
 use windows::Win32::UI::Shell::{
-    IShellItemImageFactory, SHCreateItemFromParsingName, SIIGBF_ICONONLY, SIIGBF_RESIZETOFIT,
+    IShellItemImageFactory, SHCreateItemFromParsingName, SIIGBF, SIIGBF_ICONONLY,
+    SIIGBF_RESIZETOFIT, SIIGBF_THUMBNAILONLY,
 };
 use windows::core::PCWSTR;
 
@@ -23,14 +24,29 @@ pub fn is_online_only(path: &Path) -> bool {
     std::fs::symlink_metadata(path).is_ok_and(|m| m.file_attributes() & REMOTE != 0)
 }
 
-/// 邊長不超過 `size` 的縮圖，預乘 alpha 的 RGBA。可能耗時，只能在背景執行緒呼叫。
+/// 邊長不超過 `size` 的縮圖，沒有時改用圖示，預乘 alpha 的 RGBA。
+/// 可能耗時，只能在背景執行緒呼叫。
 pub fn thumbnail(path: &Path, size: usize) -> Option<Pixels> {
-    let name = wide(path);
     let flags = if is_online_only(path) {
         SIIGBF_ICONONLY
     } else {
         SIIGBF_RESIZETOFIT
     };
+    shell_image(path, size, flags)
+}
+
+/// 只要檔案內容的縮圖，產生不出來時回傳 `None`。呼叫前要先排除尚未下載的檔案。
+pub fn content_thumbnail(path: &Path, size: usize) -> Option<Pixels> {
+    shell_image(path, size, SIIGBF_RESIZETOFIT | SIIGBF_THUMBNAILONLY)
+}
+
+/// 檔案類型的大圖示，不讀取內容。
+pub fn large_icon(path: &Path, size: usize) -> Option<Pixels> {
+    shell_image(path, size, SIIGBF_ICONONLY)
+}
+
+fn shell_image(path: &Path, size: usize, flags: SIIGBF) -> Option<Pixels> {
+    let name = wide(path);
     unsafe {
         let com = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
         let image = (|| {

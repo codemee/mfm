@@ -47,6 +47,14 @@ pub fn thumbnail(_path: &Path, _size: usize) -> Option<Pixels> {
     None
 }
 
+pub fn content_thumbnail(_path: &Path, _size: usize) -> Option<Pixels> {
+    None
+}
+
+pub fn large_icon(_path: &Path, _size: usize) -> Option<Pixels> {
+    None
+}
+
 pub fn is_online_only(_path: &Path) -> bool {
     false
 }

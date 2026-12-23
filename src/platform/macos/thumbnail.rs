@@ -45,8 +45,13 @@ fn quick_look(path: &Path, size: usize) -> Option<Pixels> {
             );
         // 圖示檢視加上和 Finder 一樣的頁面外框，白底文件才看得出邊界；大張預覽不加
         request.setIconMode(size < LARGE);
+        let name = path.to_path_buf();
         let finished = RcBlock::new(
-            move |found: *mut QLThumbnailRepresentation, _error: *mut NSError| {
+            move |found: *mut QLThumbnailRepresentation, error: *mut NSError| {
+                if let Some(error) = error.as_ref() {
+                    let (domain, code) = (error.domain(), error.code());
+                    eprintln!("Quick Look: {domain} {code}: {}", name.display());
+                }
                 let pixels = found
                     .as_ref()
                     .and_then(|found| icons::cg_pixels(&found.CGImage(), size));
@@ -58,6 +63,7 @@ fn quick_look(path: &Path, size: usize) -> Option<Pixels> {
         match rx.recv_timeout(TIMEOUT) {
             Ok(pixels) => pixels,
             Err(_) => {
+                eprintln!("Quick Look: timeout: {}", path.display());
                 generator.cancelRequest(&request);
                 None
             }
@@ -65,7 +71,17 @@ fn quick_look(path: &Path, size: usize) -> Option<Pixels> {
     }
 }
 
-/// 邊長不超過 `size` 的縮圖，預乘 alpha 的 RGBA。可能耗時，只能在背景執行緒呼叫。
+/// 只要檔案內容的縮圖，產生不出來時回傳 `None`。呼叫前要先排除尚未下載的檔案。
+pub fn content_thumbnail(path: &Path, size: usize) -> Option<Pixels> {
+    autoreleasepool(|_| quick_look(path, size))
+}
+
+/// 檔案類型的大圖示，不讀取內容。
+pub fn large_icon(path: &Path, size: usize) -> Option<Pixels> {
+    autoreleasepool(|_| icons::large_icon(path, size))
+}
+
+/// 邊長不超過 `size` 的縮圖，沒有時改用圖示，預乘 alpha 的 RGBA。可能耗時，只能在背景執行緒呼叫。
 pub fn thumbnail(path: &Path, size: usize) -> Option<Pixels> {
     autoreleasepool(|_| {
         let meta = path.symlink_metadata().ok()?;

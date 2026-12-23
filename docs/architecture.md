@@ -96,6 +96,7 @@ build.rs            Windows 內嵌圖示，macOS 內嵌 Info.plist
 - **鍵盤**：剪貼簿只有檔案時 egui 收不到 `Ctrl+V` 事件，改由視窗 subclass 攔截。
 - **拖放**：停用 winit 內建拖放，自行實作 `IDropTarget`。介面每一幀公布「哪塊區域代表哪個資料夾」，系統通知時據此查詢。
 - **雲端檔案**：帶有「存取時下載」屬性的檔案不讀取內容。
+- **縮圖**：系統預設在沒有縮圖時默默改給圖示；預覽窗格要說明原因，先用 `SIIGBF_THUMBNAILONLY` 只要縮圖，失敗再取圖示。
 
 ## macOS 整合要點
 
@@ -118,6 +119,7 @@ build.rs            Windows 內嵌圖示，macOS 內嵌 Info.plist
 - **取得資訊**：呼叫 Finder 提供的 `Finder/Show Info` 服務，不需要自動化權限。
 - **拖放**：蓋一層透明視圖接收拖放，`hitTest:` 回傳 nil 讓滑鼠事件穿過去。拖曳會吃掉放開滑鼠的事件，結束後要補送給 egui。mfm 作為來源時不刪除檔案，搬移由放下的一方完成。
 - **標題列**：做法與 [FEditor](https://github.com/codemee/feditor/blob/main/docs/macos-titlebar.md) 相同。系統標題列設成透明，掛一條空的 `NSToolbar`（`unifiedCompact`），紅黃綠按鈕由系統置中在離上緣 20 點處，工具列的上下內縮據此計算，左邊留 78 點。全螢幕時收回留白並拿掉 `NSToolbar`，否則它會滑出來蓋住工具列。雙擊讀取 `AppleActionOnDoubleClick`；「填滿」沒有公開的 API，當成縮放。
+- **縮圖**：`QLThumbnailGenerator` 只要求內容縮圖，失敗時改用檔案圖示，並把錯誤代碼寫到 stderr。
 - **同一磁碟**：比較裝置編號；查不到時當成不同磁碟，也就是複製。
 - **系統資料夾名稱**：執行檔內嵌的 `Info.plist` 設定 `CFBundleAllowMixedLocalizations`，「下載項目」等名稱才會依系統語言顯示。
 

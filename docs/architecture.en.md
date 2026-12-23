@@ -96,6 +96,7 @@ The rows for the menu, file operations and dragging describe Windows. On macOS:
 - **Keyboard**: egui emits no event for `Ctrl+V` when the clipboard holds only files, so a window subclass catches it.
 - **Drag and drop**: winit's handling is disabled in favor of our own `IDropTarget`. Each frame the UI publishes which areas stand for which folders.
 - **Cloud files**: content is not read for files marked "recall on data access".
+- **Thumbnails**: by default the shell silently returns an icon when there is no thumbnail. The preview pane has to say why, so it asks with `SIIGBF_THUMBNAILONLY` first and fetches the icon only if that fails.
 
 ## macOS notes
 
@@ -118,6 +119,7 @@ The rows for the menu, file operations and dragging describe Windows. On macOS:
 - **Get Info**: calls Finder's own `Finder/Show Info` service, which needs no automation permission.
 - **Drag and drop**: a transparent view on top receives drops; its `hitTest:` returns nil so mouse events pass through. A drag swallows the mouse-up event, so one is sent to egui afterwards. As a source mfm never deletes files; the receiver performs the move.
 - **Title bar**: the same approach as [FEditor](https://github.com/codemee/feditor/blob/main/docs/macos-titlebar.en.md). The system title bar is transparent and carries an empty `NSToolbar` (`unifiedCompact`), so the system centers the red, yellow and green buttons 20 points below the top edge; the toolbar's vertical margins are derived from that, with 78 points left free. In full screen the gap closes and the `NSToolbar` is removed, or it would slide out over our toolbar. Double-clicking reads `AppleActionOnDoubleClick`; "Fill" has no public API and is treated as zoom.
+- **Thumbnails**: `QLThumbnailGenerator` is asked for content thumbnails only; on failure the file icon is used and the error code goes to stderr.
 - **Same drive**: compares device numbers. If they cannot be read, the drives count as different, which means copy.
 - **System folder names**: the embedded `Info.plist` sets `CFBundleAllowMixedLocalizations`, so names such as Downloads follow the system language.
 

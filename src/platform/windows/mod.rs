@@ -36,7 +36,7 @@ pub use frame::{max_button_hovered, set_max_button};
 pub use hook::take_paste_request;
 pub use icons::{drives, file_icon, shell_info};
 pub use quickaccess::quick_access;
-pub use thumbnail::{decode_ansi, is_online_only, thumbnail};
+pub use thumbnail::{content_thumbnail, decode_ansi, is_online_only, large_icon, thumbnail};
 pub use winicon::apply_once as apply_window_icon;
 
 /// 寬、高與 RGBA 像素。

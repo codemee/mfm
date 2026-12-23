@@ -36,7 +36,7 @@ pub use hook::take_paste_request;
 pub use icons::{file_icon, shell_info};
 pub use places::{drives, quick_access};
 pub use text::decode_ansi;
-pub use thumbnail::{is_online_only, thumbnail};
+pub use thumbnail::{content_thumbnail, is_online_only, large_icon, thumbnail};
 pub use title_bar::{title_bar_double_clicked, title_bar_inset};
 
 use crate::i18n::{fill, t};

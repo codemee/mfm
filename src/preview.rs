@@ -114,8 +114,26 @@ fn highlight(text: &str, name: &str, colors: &[Color32; 7]) -> LayoutJob {
     job
 }
 
+/// 只能顯示檔案圖示的原因。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Reason {
+    Empty,
+    OnlineOnly,
+    Failed,
+}
+
+impl Reason {
+    fn text(self) -> &'static str {
+        match self {
+            Self::Empty => t("檔案是空的"),
+            Self::OnlineOnly => t("尚未下載，不會為了預覽而下載"),
+            Self::Failed => t("無法產生預覽"),
+        }
+    }
+}
+
 enum Loaded {
-    Image(Option<platform::Pixels>),
+    Image(Option<platform::Pixels>, Option<Reason>),
     Text { text: String, truncated: bool },
 }
 
@@ -123,7 +141,7 @@ enum Loaded {
 enum Content {
     #[default]
     Loading,
-    Image(Option<TextureHandle>),
+    Image(Option<TextureHandle>, Option<Reason>),
     Text {
         text: String,
         truncated: bool,
@@ -224,6 +242,12 @@ fn is_image(extension: &str) -> bool {
     )
 }
 
+/// 使用者會預期看到內容的類型，只剩圖示時要說明。壓縮檔、執行檔等本來就只有圖示；
+/// Office 文件要看系統裝了什麼，圖示也可能是正常結果，都不說明。
+fn expects_picture(extension: &str) -> bool {
+    is_image(extension) || matches!(extension, "pdf" | "mp4" | "m4v" | "mov")
+}
+
 /// 判斷是否為文字並解碼；二進位內容回傳 `None`。
 fn decode_text(bytes: &[u8]) -> Option<String> {
     let utf16 = |bytes: &[u8], read: fn([u8; 2]) -> u16| {
@@ -254,9 +278,24 @@ fn decode_text(bytes: &[u8]) -> Option<String> {
 }
 
 fn load(path: &Path, is_dir: bool, extension: &str) -> Loaded {
+    const ICON: usize = 320;
+    if is_dir {
+        return Loaded::Image(platform::thumbnail(path, ICON), None);
+    }
+    // 雲端檔案讀取內容會觸發下載，要最先判斷
+    let reason = if platform::is_online_only(path) {
+        Some(Reason::OnlineOnly)
+    } else if path.metadata().is_ok_and(|m| m.is_file() && m.len() == 0) {
+        Some(Reason::Empty)
+    } else {
+        None
+    };
+    if reason.is_some() {
+        return Loaded::Image(platform::large_icon(path, ICON), reason);
+    }
     let image = is_image(extension);
-    // PDF 開頭看起來像文字；雲端檔案讀取內容會觸發下載
-    if !is_dir && !image && extension != "pdf" && !platform::is_online_only(path) {
+    // PDF 開頭看起來像文字
+    if !image && extension != "pdf" {
         let mut bytes = Vec::new();
         let read =
             std::fs::File::open(path).and_then(|f| f.take(TEXT_LIMIT + 1).read_to_end(&mut bytes));
@@ -268,7 +307,13 @@ fn load(path: &Path, is_dir: bool, extension: &str) -> Loaded {
             }
         }
     }
-    Loaded::Image(platform::thumbnail(path, if image { 1024 } else { 320 }))
+    if !expects_picture(extension) {
+        return Loaded::Image(platform::thumbnail(path, ICON), None);
+    }
+    match platform::content_thumbnail(path, if image { 1024 } else { ICON }) {
+        None => Loaded::Image(platform::large_icon(path, ICON), Some(Reason::Failed)),
+        found => Loaded::Image(found, None),
+    }
 }
 
 /// 透明圖片用的棋盤格。
@@ -322,7 +367,9 @@ impl Preview {
         {
             self.loading = None;
             self.content = match loaded {
-                Loaded::Image(pixels) => Content::Image(pixels.map(|p| thumbs::upload(ctx, p))),
+                Loaded::Image(pixels, reason) => {
+                    Content::Image(pixels.map(|p| thumbs::upload(ctx, p)), reason)
+                }
                 Loaded::Text { text, truncated } => Content::Text {
                     text,
                     truncated,
@@ -472,10 +519,15 @@ impl Preview {
                 Content::Loading => {
                     ui.spinner();
                 }
-                Content::Image(Some(texture)) => {
+                Content::Image(Some(texture), reason) => {
                     // 縮到窗格內，小圖不放大
                     let size = texture.resolution_vec2() / ui.ctx().pixels_per_point();
-                    let room = ui.available_size().max(vec2(1.0, 1.0));
+                    let mut room = ui.available_size();
+                    if reason.is_some() {
+                        // 留給下方的說明
+                        room.y -= 48.0;
+                    }
+                    let room = room.max(vec2(1.0, 1.0));
                     let scale = (room.x / size.x).min(room.y / size.y).min(1.0);
                     let size = size * scale;
                     let top = ui.cursor().min.y + 4.0;
@@ -483,9 +535,13 @@ impl Preview {
                         Rect::from_min_size(pos2(area.center().x - size.x / 2.0, top), size);
                     let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
                     ui.painter().image(texture.id(), place, uv, Color32::WHITE);
+                    if let Some(reason) = reason {
+                        ui.add_space(size.y + 12.0);
+                        ui.vertical_centered(|ui| ui.weak(reason.text()));
+                    }
                 }
-                Content::Image(None) => {
-                    ui.weak(t("沒有可用的預覽"));
+                Content::Image(None, reason) => {
+                    ui.weak(reason.map_or_else(|| t("沒有可用的預覽"), Reason::text));
                 }
                 Content::Text {
                     text,
@@ -522,6 +578,30 @@ mod tests {
         assert_eq!(decode_text(b"\xFF\xFEa\0").unwrap(), "a");
         assert_eq!(decode_text(&"中".as_bytes()[..2]).unwrap(), "");
         assert!(decode_text(b"MZ\x90\0\x03\0").is_none());
+    }
+
+    #[test]
+    fn explains_why_only_an_icon_is_shown() {
+        let dir = std::env::temp_dir().join(format!("mfm-reason-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let reason = |name: &str, content: &[u8]| {
+            let path = dir.join(name);
+            std::fs::write(&path, content).unwrap();
+            let extension = name.rsplit_once('.').map_or("", |(_, e)| e);
+            match load(&path, false, extension) {
+                Loaded::Image(_, reason) => reason,
+                Loaded::Text { .. } => panic!("{name} 不該是文字"),
+            }
+        };
+        for name in ["a.pdf", "a.png", "a.txt", "a.zip", "a"] {
+            assert_eq!(reason(name, b""), Some(Reason::Empty), "{name}");
+        }
+        assert_eq!(reason("b.png", b"\0\x01broken"), Some(Reason::Failed));
+        assert_eq!(reason("ok.png", include_bytes!("../assets/icon.png")), None);
+        // 本來就只有圖示的類型不必說明
+        assert_eq!(reason("b.zip", b"PK\x03\x04\0\0"), None);
+        assert!(matches!(load(&dir, true, ""), Loaded::Image(_, None)));
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

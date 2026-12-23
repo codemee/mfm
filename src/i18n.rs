@@ -128,6 +128,12 @@ const ENGLISH: &[(&str, &str)] = &[
     ("預覽", "Preview"),
     ("關閉預覽窗格", "Close preview pane"),
     ("選取項目即可預覽", "Select an item to preview"),
+    ("檔案是空的", "The file is empty"),
+    (
+        "尚未下載，不會為了預覽而下載",
+        "Not downloaded; previewing does not download it",
+    ),
+    ("無法產生預覽", "Cannot create a preview"),
     ("已選取 {count} 個項目", "{count} items selected"),
     ("底色", "Background"),
     ("跟隨配色", "From color scheme"),

@@ -144,7 +144,15 @@ Press ![view](docs/images/icon-view.png) to choose the view and sort order. In t
 | Folder or several items | File count and total size, including subfolders |
 
 - "Background" at the top right offers follow scheme, white, gray, black or checkerboard, handy for transparent images.
-- Cloud files that are not downloaded yet show only an icon; selecting them does not download them.
+- When only an icon can be shown, a line below it says why:
+
+| Message | When |
+|---|---|
+| The file is empty | The file size is 0 |
+| Not downloaded | The file is still in cloud storage; selecting it does not download it |
+| Cannot create a preview | An image, PDF or video (MP4, M4V, MOV) is damaged or not supported by the system |
+
+Items that normally have only an icon, such as folders, archives and programs, show no message.
 
 ## Language, appearance and colors
 
