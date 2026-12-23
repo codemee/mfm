@@ -425,7 +425,10 @@ impl App {
     }
 
     fn open(&mut self, path: &Path) {
-        if path.is_dir() {
+        let folder = path
+            .metadata()
+            .is_ok_and(|meta| platform::is_folder(path, &meta));
+        if folder {
             if let Some(tab) = self.active_tab() {
                 tab.navigate(path.to_path_buf());
             }

@@ -189,6 +189,11 @@ const ENGLISH: &[(&str, &str)] = &[
     ("篩選…", "Filter…"),
     ("取消篩選 (Esc)", "Clear filter (Esc)"),
     // macOS 的檔案操作
+    ("無法打開「{name}」", "Cannot open “{name}”"),
+    (
+        "沒有可以打開它的應用程式，或檔案已經不存在。",
+        "No application can open it, or the file no longer exists.",
+    ),
     (" 拷貝", " copy"),
     ("無法處理這個項目", "This item cannot be processed"),
     (
@@ -313,6 +318,7 @@ mod tests {
             include_str!("views/pathbar.rs"),
             include_str!("platform/macos/dialogs.rs"),
             include_str!("platform/macos/fileops.rs"),
+            include_str!("platform/macos/mod.rs"),
             include_str!("platform/macos/transfer.rs"),
         ];
         let missing: Vec<String> = sources

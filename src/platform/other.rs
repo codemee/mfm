@@ -1,4 +1,4 @@
-//! 尚未實作原生整合的平台（macOS 預定於後續階段加入）。
+//! 尚未實作原生整合的平台。
 
 use std::path::Path;
 
@@ -6,6 +6,11 @@ use super::MenuTarget;
 
 pub fn is_hidden(name: &str, _meta: &std::fs::Metadata) -> bool {
     name.starts_with('.')
+}
+
+/// 是否當成資料夾瀏覽。
+pub fn is_folder(_path: &Path, meta: &std::fs::Metadata) -> bool {
+    meta.is_dir()
 }
 
 pub struct ContextMenu;
@@ -19,12 +24,7 @@ impl ContextMenu {
 }
 
 pub fn open(path: &Path) {
-    let program = if cfg!(target_os = "macos") {
-        "open"
-    } else {
-        "xdg-open"
-    };
-    let _ = std::process::Command::new(program).arg(path).spawn();
+    let _ = std::process::Command::new("xdg-open").arg(path).spawn();
 }
 
 pub fn file_icon(_path: &Path, _is_dir: bool) -> Option<(usize, usize, Vec<u8>)> {
@@ -36,18 +36,8 @@ pub fn shell_info(path: &Path) -> Option<(String, Option<(usize, usize, Vec<u8>)
     Some((name, None))
 }
 
-/// macOS 的磁碟掛在 `/Volumes` 下。
 pub fn drives() -> Vec<std::path::PathBuf> {
-    let volumes: Vec<_> = std::fs::read_dir("/Volumes")
-        .into_iter()
-        .flatten()
-        .filter_map(|e| e.ok().map(|e| e.path()))
-        .collect();
-    if volumes.is_empty() {
-        vec!["/".into()]
-    } else {
-        volumes
-    }
+    vec!["/".into()]
 }
 
 /// 寬、高與 RGBA 像素。

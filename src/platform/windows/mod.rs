@@ -70,6 +70,11 @@ pub fn is_hidden(_name: &str, meta: &std::fs::Metadata) -> bool {
     meta.file_attributes() & FILE_ATTRIBUTE_HIDDEN.0 != 0
 }
 
+/// 是否當成資料夾瀏覽。
+pub fn is_folder(_path: &Path, meta: &std::fs::Metadata) -> bool {
+    meta.is_dir()
+}
+
 /// 用系統預設程式開啟。啟動外部程式可能耗時，放到背景執行緒。
 pub fn open(path: &Path) {
     let file = wide(path);

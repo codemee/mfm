@@ -47,7 +47,7 @@ fn read(path: &Path) -> std::io::Result<Vec<Entry>> {
         }
         out.push(Entry {
             name,
-            is_dir: meta.is_dir(),
+            is_dir: platform::is_folder(&path, &meta),
             size: meta.len(),
             modified: meta.modified().ok(),
             hidden,

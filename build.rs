@@ -4,6 +4,17 @@ fn main() {
     println!("cargo:rerun-if-changed=assets/icon.ico");
     println!("cargo:rerun-if-changed=build.rs");
 
+    println!("cargo:rerun-if-changed=assets/Info.plist");
+
+    // 沒有打包成 .app 時，macOS 從執行檔裡的 Info.plist 得知可以使用系統語言，
+    // 「下載項目」等系統資料夾才會顯示中文名稱。
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
+        let folder = std::env::var("CARGO_MANIFEST_DIR").expect("cargo 一定會設定");
+        println!(
+            "cargo:rustc-link-arg-bins=-Wl,-sectcreate,__TEXT,__info_plist,{folder}/assets/Info.plist"
+        );
+    }
+
     #[cfg(windows)]
     {
         let mut res = winresource::WindowsResource::new();

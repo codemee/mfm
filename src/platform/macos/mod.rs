@@ -4,7 +4,11 @@ mod clipboard;
 mod dialogs;
 mod fileops;
 mod hook;
+mod icons;
 mod main_loop;
+mod places;
+mod text;
+mod thumbnail;
 mod transfer;
 
 use std::cell::RefCell;
@@ -12,7 +16,7 @@ use std::path::Path;
 
 use eframe::egui;
 use objc2::rc::Retained;
-use objc2_app_kit::{NSView, NSWindow};
+use objc2_app_kit::{NSView, NSWindow, NSWorkspace};
 use objc2_foundation::{NSNumber, NSURL, NSURLIsPackageKey};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
@@ -21,11 +25,22 @@ pub use clipboard::{
 };
 pub use fileops::{delete, rename, transfer};
 pub use hook::take_paste_request;
+pub use icons::{file_icon, shell_info};
+pub use places::{drives, quick_access};
+pub use text::decode_ansi;
+pub use thumbnail::{is_online_only, thumbnail};
 
 use super::MenuTarget;
+use crate::i18n::{fill, t};
 
-pub fn is_hidden(name: &str, _meta: &std::fs::Metadata) -> bool {
-    name.starts_with('.')
+pub fn is_hidden(name: &str, meta: &std::fs::Metadata) -> bool {
+    use std::os::macos::fs::MetadataExt;
+    name.starts_with('.') || meta.st_flags() & libc::UF_HIDDEN != 0
+}
+
+/// 是否當成資料夾瀏覽；`.app` 等套件雖然是目錄，操作上是一個檔案。
+pub fn is_folder(path: &Path, meta: &std::fs::Metadata) -> bool {
+    meta.is_dir() && !is_package(path)
 }
 
 pub struct ContextMenu;
@@ -38,56 +53,23 @@ impl ContextMenu {
     pub fn show(&self, _target: MenuTarget, _extended: bool, _done: Box<dyn FnOnce(bool) + Send>) {}
 }
 
+/// 用系統預設程式開啟。啟動外部程式可能耗時，放到背景執行緒。
 pub fn open(path: &Path) {
-    let program = if cfg!(target_os = "macos") {
-        "open"
-    } else {
-        "xdg-open"
-    };
-    let _ = std::process::Command::new(program).arg(path).spawn();
-}
-
-pub fn file_icon(_path: &Path, _is_dir: bool) -> Option<(usize, usize, Vec<u8>)> {
-    None
-}
-
-pub fn shell_info(path: &Path) -> Option<(String, Option<(usize, usize, Vec<u8>)>)> {
-    let name = path.file_name()?.to_string_lossy().into_owned();
-    Some((name, None))
-}
-
-/// macOS 的磁碟掛在 `/Volumes` 下。
-pub fn drives() -> Vec<std::path::PathBuf> {
-    let volumes: Vec<_> = std::fs::read_dir("/Volumes")
-        .into_iter()
-        .flatten()
-        .filter_map(|e| e.ok().map(|e| e.path()))
-        .collect();
-    if volumes.is_empty() {
-        vec!["/".into()]
-    } else {
-        volumes
-    }
+    let path = path.to_path_buf();
+    std::thread::spawn(move || {
+        let opened = file_url(&path).is_some_and(|u| NSWorkspace::sharedWorkspace().openURL(&u));
+        if !opened {
+            let name = transfer::display_name(&path);
+            dialogs::message(
+                fill("無法打開「{name}」", &[("name", name)]),
+                t("沒有可以打開它的應用程式，或檔案已經不存在。").to_owned(),
+            );
+        }
+    });
 }
 
 /// 寬、高與 RGBA 像素。
 pub type Pixels = (usize, usize, Vec<u8>);
-
-pub fn thumbnail(_path: &Path, _size: usize) -> Option<Pixels> {
-    None
-}
-
-pub fn is_online_only(_path: &Path) -> bool {
-    false
-}
-
-pub fn decode_ansi(bytes: &[u8]) -> Option<String> {
-    Some(String::from_utf8_lossy(bytes).into_owned())
-}
-
-pub fn quick_access() -> Vec<std::path::PathBuf> {
-    Vec::new()
-}
 
 thread_local! {
     /// 主視窗；只在主執行緒存取。
