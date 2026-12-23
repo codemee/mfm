@@ -107,6 +107,8 @@ pub enum Icon {
     Search,
     Close,
     View,
+    Copy,
+    Save,
 }
 
 impl Icon {
@@ -159,6 +161,17 @@ impl Icon {
                     ]
                 })
                 .collect(),
+            // 和 FEditor 相同：後面一張只露出上緣與右緣，前面一張完整
+            Icon::Copy => vec![
+                vec![(8.25, 6.0), (8.25, 3.75), (20.25, 3.75), (20.25, 15.75), (18.0, 15.75)],
+                vec![(3.75, 8.25), (15.75, 8.25), (15.75, 20.25), (3.75, 20.25), (3.75, 8.25)],
+            ],
+            // 和 FEditor 相同：向下的箭頭落進托盤
+            Icon::Save => vec![
+                vec![(12.0, 3.75), (12.0, 14.7)],
+                vec![(7.2, 10.2), (12.0, 15.0), (16.8, 10.2)],
+                vec![(4.2, 15.75), (4.2, 19.8), (19.8, 19.8), (19.8, 15.75)],
+            ],
         }
     }
 }
@@ -169,12 +182,28 @@ pub fn icon_button(ui: &mut Ui, icon: Icon, enabled: bool, tooltip: &str) -> boo
 
 /// 需要在按鈕上掛選單時使用。
 pub fn icon_response(ui: &mut Ui, icon: Icon, enabled: bool, tooltip: &str) -> egui::Response {
+    sized_icon(ui, icon, enabled, tooltip, 24.0, 16.0)
+}
+
+/// 緊湊版（預覽內容上的浮動按鈕），尺寸比照 FEditor。
+pub fn small_icon_button(ui: &mut Ui, icon: Icon, tooltip: &str) -> egui::Response {
+    sized_icon(ui, icon, true, tooltip, 22.0, 14.0)
+}
+
+fn sized_icon(
+    ui: &mut Ui,
+    icon: Icon,
+    enabled: bool,
+    tooltip: &str,
+    size: f32,
+    glyph: f32,
+) -> egui::Response {
     let sense = if enabled {
         Sense::click()
     } else {
         Sense::hover()
     };
-    let (rect, response) = ui.allocate_exact_size(vec2(24.0, 24.0), sense);
+    let (rect, response) = ui.allocate_exact_size(vec2(size, size), sense);
     let visuals = ui.visuals();
     if enabled && response.hovered() {
         ui.painter().rect_filled(
@@ -188,11 +217,11 @@ pub fn icon_response(ui: &mut Ui, icon: Icon, enabled: bool, tooltip: &str) -> e
     } else {
         visuals.weak_text_color().gamma_multiply(0.5)
     };
-    let origin = rect.center() - vec2(8.0, 8.0);
+    let origin = rect.center() - vec2(glyph, glyph) / 2.0;
     for line in icon.lines() {
         let points: Vec<Pos2> = line
             .into_iter()
-            .map(|(x, y)| origin + vec2(x, y) * (16.0 / 24.0))
+            .map(|(x, y)| origin + vec2(x, y) * (glyph / 24.0))
             .collect();
         ui.painter()
             .add(egui::Shape::line(points, Stroke::new(1.4, color)));

@@ -15,7 +15,7 @@ use crate::dnd::{self, Effect, Zone};
 use crate::i18n::{fill, t};
 use crate::layout;
 use crate::platform::{self, ContextMenu, MenuTarget, Shortcut, tip};
-use crate::preview::Preview;
+use crate::preview::{Link, Preview};
 use crate::settings::{self, Prefs};
 use crate::sidebar::Sidebar;
 use crate::tab::{Tab, View};
@@ -316,6 +316,8 @@ impl App {
         {
             dock.push_to_focused_leaf(Tab::new(path));
         }
+        // Markdown 預覽裡的圖片
+        egui_extras::install_image_loaders(&cc.egui_ctx);
         let preview = Preview::new(background, prefs.clone());
         Self {
             events: channel(),
@@ -434,6 +436,27 @@ impl App {
             }
         } else {
             platform::open(path);
+        }
+    }
+
+    /// 在作用中的頁籤帶到 `path`：資料夾直接進去，檔案則到所在資料夾並選取。
+    fn reveal(&mut self, path: &Path) {
+        let Ok(meta) = path.metadata() else {
+            return;
+        };
+        let folder = platform::is_folder(path, &meta);
+        let Some(tab) = self.active_tab() else {
+            return;
+        };
+        if folder {
+            tab.navigate(path.to_path_buf());
+        } else if let Some(parent) = path.parent() {
+            // 重新組一次路徑，分隔符號才會和清單裡的一致
+            let path: PathBuf = path.components().collect();
+            tab.navigate(parent.components().collect());
+            tab.selected = [path.clone()].into_iter().collect();
+            tab.cursor = Some(path);
+            tab.scroll_to_cursor = true;
         }
     }
 
@@ -822,6 +845,11 @@ impl App {
                 close
             });
         self.preview_width = panel.response.rect.width();
+        match self.preview.take_link() {
+            Some(Link::Url(url)) => platform::open_url(&url),
+            Some(Link::File(path)) => self.reveal(&path),
+            None => {}
+        }
         if panel.inner {
             self.show_preview = false;
         }

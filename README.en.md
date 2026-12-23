@@ -136,15 +136,46 @@ Press ![view](docs/images/icon-view.png) to choose the view and sort order. In t
 
 ## Preview pane
 
-| Selection | Shows |
-|---|---|
-| Image | Large view |
-| Text file | The first 64 KB (UTF-8, UTF-16, Big5), with syntax highlighting for code |
-| Video, PDF, etc. | System thumbnail |
-| Folder or several items | File count and total size, including subfolders |
+| Selection | Shows | "Source" button |
+|---|---|:-:|
+| Markdown (`.md`, `.markdown`, `.mdown`, `.mkd`) | The formatted document: tables, highlighted code, images, math, Mermaid and DOT diagrams | Yes |
+| SVG (`.svg`) | The drawing | Yes |
+| `.tex` made of formulas only | Typeset formulas | Yes |
+| Diagram files (`.mmd`, `.mermaid`, `.dot`, `.gv`) | The diagram | Yes |
+| Image | Large view | |
+| Other text files | The first 64 KB (UTF-8, UTF-16, Big5), with syntax highlighting for code | |
+| Video, PDF, etc. | System thumbnail | |
+| Folder or several items | File count and total size, including subfolders | |
 
-- "Background" at the top right offers follow scheme, white, gray, black or checkerboard, handy for transparent images.
-- When only an icon can be shown, a line below it says why:
+- "Source" at the top right switches between the formatted view and the file's text.
+- Full LaTeX documents are not typeset; a message says so and the source is shown.
+- Markdown over 2 MB and SVG over 5 MB are not formatted.
+
+### Copying and saving diagrams and formulas
+
+Point at a diagram, formula or SVG and two buttons appear at its top right (right-click opens the same menu):
+
+| Button | Offers |
+|---|---|
+| Copy | Source, picture, SVG (diagrams also offer the text inside them) |
+| Save | SVG or PNG file |
+
+### Links in a preview
+
+| Link | Clicking it |
+|---|---|
+| Web page, e-mail | Opens the system browser or mail program |
+| Local folder | The current pane goes to that folder |
+| Local file | The current pane goes to its folder and selects it; **it is not run** |
+| Heading in the document | Scrolls there |
+
+### Background
+
+The small swatch at the top right picks the background, handy for transparent images: follow scheme, 16 colors, or checkerboard. Dark backgrounds switch to light text.
+
+### When only an icon can be shown
+
+A line below it says why:
 
 | Message | When |
 |---|---|

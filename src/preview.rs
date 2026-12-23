@@ -16,25 +16,127 @@ use crate::i18n::{fill, t};
 use crate::platform::{self, Shortcut, tip};
 use crate::settings::Prefs;
 use crate::tab::Tab;
-use crate::theme::{Icon, icon_button};
+use crate::tex;
+use crate::theme::{Icon, icon_button, small_icon_button};
 use crate::thumbs;
 use crate::views::details::{format_size, format_time, kind};
 
 /// 文字預覽最多讀取的位元組數。
 const TEXT_LIMIT: u64 = 64 * 1024;
 const FONT_SIZE: f32 = 12.5;
+/// 超過這個大小的 Markdown 不解析，當一般文字顯示開頭。
+const MARKDOWN_LIMIT: u64 = 2 * 1024 * 1024;
 
-/// 單純的底色選項：（代號, 名稱, 顏色）。
-const BACKGROUNDS: [(&str, &str, Color32); 4] = [
-    ("bg:white", "白色", Color32::WHITE),
-    ("bg:gray", "灰色", Color32::from_gray(128)),
-    ("bg:black", "黑色", Color32::BLACK),
-    (
-        "bg:checker",
-        "棋盤格（看透明圖片）",
-        Color32::from_gray(235),
-    ),
+/// 超過這個大小的 SVG 不繪製。
+const SVG_LIMIT: u64 = 5 * 1024 * 1024;
+
+/// 把 SVG 畫成預乘 alpha 的 RGBA。大圖縮到長邊 1024，小圖示放大到 256 才看得清楚。
+/// `zoom` 給定時用原始大小乘上它（匯出用），否則縮放到適合預覽的大小。
+fn render_svg(data: &[u8], zoom: Option<f32>) -> Option<platform::Pixels> {
+    use resvg::{tiny_skia, usvg};
+    static FONTS: std::sync::OnceLock<Arc<usvg::fontdb::Database>> = std::sync::OnceLock::new();
+    let fontdb = FONTS
+        .get_or_init(|| {
+            let mut fonts = usvg::fontdb::Database::new();
+            fonts.load_system_fonts();
+            Arc::new(fonts)
+        })
+        .clone();
+    let options = usvg::Options {
+        fontdb,
+        ..Default::default()
+    };
+    let tree = usvg::Tree::from_data(data, &options).ok()?;
+    let size = tree.size();
+    let longest = size.width().max(size.height());
+    let scale = match zoom {
+        Some(zoom) => zoom.min(4096.0 / longest),
+        None => longest.clamp(256.0, 1024.0) / longest,
+    };
+    let width = (size.width() * scale).round().max(1.0) as u32;
+    let height = (size.height() * scale).round().max(1.0) as u32;
+    let mut pixmap = tiny_skia::Pixmap::new(width, height)?;
+    let transform = tiny_skia::Transform::from_scale(scale, scale);
+    resvg::render(&tree, transform, &mut pixmap.as_mut());
+    Some((width as usize, height as usize, pixmap.take()))
+}
+
+/// 目前配色的語法顏色放在 egui 的暫存資料裡，給 Markdown 的程式碼區塊取用。
+fn syntax_colors_id() -> egui::Id {
+    egui::Id::unique("markdown-syntax-colors")
+}
+
+/// 啟動時呼叫一次：讓 Markdown 預覽用 mfm 的配色、字型和雲端檔案規則。
+pub fn set_markdown_host() {
+    egui_kit_markdown::set_host(egui_kit_markdown::Host {
+        syntax_colors: |ctx, dark| {
+            ctx.data(|d| d.get_temp(syntax_colors_id()))
+                .unwrap_or_else(|| feditor::scheme::default_for(dark).syntax_colors())
+        },
+        button: |ui, button, tip| {
+            let icon = match button {
+                egui_kit_markdown::Button::Copy => Icon::Copy,
+                egui_kit_markdown::Button::Save => Icon::Save,
+            };
+            small_icon_button(ui, icon, tip)
+        },
+        load_font: |_| platform::diagram_font(false),
+        default_font_name: || None,
+        cjk_font: || {
+            static FONT: std::sync::OnceLock<Option<Vec<u8>>> = std::sync::OnceLock::new();
+            FONT.get_or_init(|| platform::diagram_font(true)).as_deref()
+        },
+        can_read: |path| !platform::is_online_only(path),
+    });
+}
+
+/// 單獨存檔的圖表：回傳對應的 Markdown 圍欄語言。
+fn diagram_language(extension: &str) -> Option<&'static str> {
+    match extension {
+        "mmd" | "mermaid" => Some("mermaid"),
+        "dot" | "gv" => Some("dot"),
+        _ => None,
+    }
+}
+
+fn is_markdown(extension: &str) -> bool {
+    matches!(extension, "md" | "markdown" | "mdown" | "mkd")
+}
+
+/// 預覽裡點到的連結。
+pub enum Link {
+    Url(String),
+    /// 本機的檔案或資料夾；只帶過去，不直接執行。
+    File(PathBuf),
+}
+
+/// 單純的底色選項：（代號, 名稱, 顏色），色票面板一列四個。
+const BACKGROUNDS: [(&str, &str, Color32); 16] = [
+    ("bg:white", "白色", Color32::from_rgb(0xff, 0xff, 0xff)),
+    ("bg:black", "黑色", Color32::from_rgb(0x00, 0x00, 0x00)),
+    ("bg:gray", "灰色", Color32::from_rgb(0x80, 0x80, 0x80)),
+    ("bg:light_gray", "淺灰色", Color32::from_rgb(0xd9, 0xd9, 0xd9)),
+    ("bg:cream", "米色", Color32::from_rgb(0xff, 0xf1, 0xd6)),
+    ("bg:blue", "淺藍色", Color32::from_rgb(0xdc, 0xee, 0xff)),
+    ("bg:green", "淺綠色", Color32::from_rgb(0xe3, 0xf4, 0xdf)),
+    ("bg:pink", "淺粉色", Color32::from_rgb(0xff, 0xe4, 0xe8)),
+    ("bg:dark_gray", "深灰色", Color32::from_rgb(0x30, 0x34, 0x3b)),
+    ("bg:slate", "灰藍色", Color32::from_rgb(0x46, 0x55, 0x68)),
+    ("bg:dark_blue", "深藍色", Color32::from_rgb(0x14, 0x24, 0x3b)),
+    ("bg:dark_green", "深綠色", Color32::from_rgb(0x18, 0x36, 0x2b)),
+    ("bg:dark_purple", "深紫色", Color32::from_rgb(0x30, 0x22, 0x3d)),
+    ("bg:dark_red", "深紅色", Color32::from_rgb(0x45, 0x23, 0x2c)),
+    ("bg:dark_brown", "深棕色", Color32::from_rgb(0x3d, 0x30, 0x26)),
+    ("bg:dark_teal", "深青色", Color32::from_rgb(0x0f, 0x34, 0x40)),
 ];
+/// 看透明圖片用的棋盤格。
+const CHECKER: &str = "bg:checker";
+
+/// 深色底要改用淺色文字。
+fn is_dark(color: Color32) -> bool {
+    let [r, g, b, _] = color.to_array().map(u32::from);
+    (r * 299 + g * 587 + b * 114) / 1000 < 140
+}
 
 /// 預覽內容實際使用的顏色。
 struct Palette {
@@ -49,12 +151,17 @@ struct Palette {
 /// `choice` 是底色設定：空字串跟隨配色，或 [`BACKGROUNDS`] 的代號。
 fn palette(choice: &str, system_dark: bool, prefs: &Prefs) -> Palette {
     let colors = prefs.colors();
-    match BACKGROUNDS.iter().find(|b| b.0 == choice) {
-        Some(&(id, _, color)) => {
-            let dark = id == "bg:black" || id == "bg:gray";
+    let plain = if choice == CHECKER {
+        Some(Color32::from_gray(235))
+    } else {
+        BACKGROUNDS.iter().find(|b| b.0 == choice).map(|b| b.2)
+    };
+    match plain {
+        Some(color) => {
+            let dark = is_dark(color);
             Palette {
                 background: Some(color),
-                checker: id == "bg:checker",
+                checker: choice == CHECKER,
                 dark,
                 syntax: colors.scheme(dark).syntax_colors(),
             }
@@ -135,6 +242,8 @@ impl Reason {
 enum Loaded {
     Image(Option<platform::Pixels>, Option<Reason>),
     Text { text: String, truncated: bool },
+    Markdown { text: String, blocks: Vec<egui_kit_markdown::Block> },
+    Svg { pixels: platform::Pixels, text: String },
 }
 
 #[derive(Default)]
@@ -146,6 +255,18 @@ enum Content {
         text: String,
         truncated: bool,
         /// 上色後的結果；換配色時清掉。
+        job: Option<LayoutJob>,
+    },
+    Markdown {
+        text: String,
+        blocks: Vec<egui_kit_markdown::Block>,
+        /// 原始碼上色後的結果；換配色時清掉。
+        job: Option<LayoutJob>,
+        sync: egui_kit_markdown::ScrollSync,
+    },
+    Svg {
+        texture: TextureHandle,
+        text: String,
         job: Option<LayoutJob>,
     },
 }
@@ -229,6 +350,9 @@ pub struct Preview {
     prefs: Prefs,
     key: Option<(PathBuf, Option<SystemTime>)>,
     loading: Option<Receiver<Loaded>>,
+    /// Markdown 顯示原始碼而不是排版後的樣子。
+    raw_markdown: bool,
+    link: Option<Link>,
     content: Content,
     /// （設定值, 系統是否深色, 顏色）。
     palette: Option<(String, bool, Palette)>,
@@ -278,6 +402,43 @@ fn decode_text(bytes: &[u8]) -> Option<String> {
 }
 
 fn load(path: &Path, is_dir: bool, extension: &str) -> Loaded {
+    let limit = match extension {
+        "svg" => SVG_LIMIT,
+        "tex" => MARKDOWN_LIMIT,
+        e if is_markdown(e) || diagram_language(e).is_some() => MARKDOWN_LIMIT,
+        _ => 0,
+    };
+    // 有排版預覽的類型；讀不出來或不適用時，往下照一般檔案處理
+    if !is_dir
+        && limit > 0
+        && !platform::is_online_only(path)
+        && std::fs::metadata(path).is_ok_and(|m| m.len() > 0 && m.len() <= limit)
+        && let Ok(bytes) = std::fs::read(path)
+        && let Some(text) = decode_text(&bytes)
+    {
+        if extension == "svg" {
+            if let Some(pixels) = render_svg(&bytes, None) {
+                return Loaded::Svg { pixels, text };
+            }
+        } else if extension == "tex" {
+            if let Some(formulas) = tex::formulas(&text) {
+                let blocks = formulas
+                    .into_iter()
+                    .map(egui_kit_markdown::Block::Math)
+                    .collect();
+                return Loaded::Markdown { text, blocks };
+            }
+        } else if let Some(language) = diagram_language(extension) {
+            let blocks = vec![egui_kit_markdown::Block::Code {
+                lang: language.to_owned(),
+                text: text.clone(),
+            }];
+            return Loaded::Markdown { text, blocks };
+        } else {
+            let blocks = egui_kit_markdown::parse_markdown(&text);
+            return Loaded::Markdown { text, blocks };
+        }
+    }
     const ICON: usize = 320;
     if is_dir {
         return Loaded::Image(platform::thumbnail(path, ICON), None);
@@ -316,6 +477,60 @@ fn load(path: &Path, is_dir: bool, extension: &str) -> Loaded {
     }
 }
 
+/// 一格色票。`id` 空字串是「跟隨配色」，填 `follow`（配色實際會用的底色）；寬的那兩格在上面寫名稱。
+fn swatch(
+    ui: &mut Ui,
+    id: &str,
+    size: egui::Vec2,
+    selected: bool,
+    follow: Color32,
+) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
+    let visuals = ui.visuals();
+    let (weak, text, accent) = (
+        visuals.widgets.noninteractive.bg_stroke.color,
+        visuals.text_color(),
+        visuals.selection.stroke.color,
+    );
+    let wide = size.x > 60.0;
+    let label = if id.is_empty() {
+        ui.painter().rect_filled(rect, 4.0, follow);
+        let color = if is_dark(follow) {
+            Color32::from_gray(235)
+        } else {
+            Color32::from_gray(30)
+        };
+        Some((t("跟隨配色"), color))
+    } else if id == CHECKER {
+        checkerboard(ui, rect);
+        Some((t("棋盤格"), Color32::BLACK))
+    } else {
+        if let Some(&(_, _, color)) = BACKGROUNDS.iter().find(|b| b.0 == id) {
+            ui.painter().rect_filled(rect, 4.0, color);
+        }
+        None
+    };
+    if let Some((label, color)) = label.filter(|_| wide) {
+        ui.painter().text(
+            rect.center(),
+            egui::Align2::CENTER_CENTER,
+            label,
+            FontId::proportional(13.0),
+            color,
+        );
+    }
+    let stroke = if selected {
+        egui::Stroke::new(2.0, accent)
+    } else if response.hovered() {
+        egui::Stroke::new(1.5, text)
+    } else {
+        egui::Stroke::new(1.0, weak)
+    };
+    ui.painter()
+        .rect_stroke(rect, 4.0, stroke, egui::StrokeKind::Inside);
+    response
+}
+
 /// 透明圖片用的棋盤格。
 fn checkerboard(ui: &Ui, area: Rect) {
     const CELL: f32 = 10.0;
@@ -333,6 +548,18 @@ fn checkerboard(ui: &Ui, area: Rect) {
             );
         }
     }
+}
+
+/// 上色的原始碼，自動換行、可上下捲動。
+fn source_view(ui: &mut Ui, job: &LayoutJob) {
+    egui::ScrollArea::vertical()
+        .id_salt("preview-source")
+        .auto_shrink(false)
+        .show(ui, |ui| {
+            let mut job = job.clone();
+            job.wrap.max_width = ui.available_width();
+            ui.add(egui::Label::new(job));
+        });
 }
 
 impl Preview {
@@ -375,6 +602,20 @@ impl Preview {
                     truncated,
                     job: None,
                 },
+                Loaded::Svg { pixels, text } => Content::Svg {
+                    texture: thumbs::upload(ctx, pixels),
+                    text,
+                    job: None,
+                },
+                Loaded::Markdown { text, blocks } => Content::Markdown {
+                    text,
+                    blocks,
+                    job: None,
+                    sync: egui_kit_markdown::ScrollSync {
+                        set_offset: Some(0.0),
+                        ..Default::default()
+                    },
+                },
             };
         }
     }
@@ -392,6 +633,9 @@ impl Preview {
                     &tip(t("關閉預覽窗格"), Shortcut::Preview),
                 );
                 self.background_menu(ui);
+                if matches!(self.content, Content::Markdown { .. } | Content::Svg { .. }) {
+                    ui.toggle_value(&mut self.raw_markdown, t("原始碼"));
+                }
             });
         });
         let Some(tab) = tab else {
@@ -420,30 +664,68 @@ impl Preview {
         close
     }
 
+    /// 取走這一幀點到的連結。
+    pub fn take_link(&mut self) -> Option<Link> {
+        self.link.take()
+    }
+
     /// 設定改變後重新上色。
     pub fn set_prefs(&mut self, prefs: Prefs) {
         self.prefs = prefs;
         self.palette = None;
-        if let Content::Text { job, .. } = &mut self.content {
+        if let Content::Text { job, .. }
+        | Content::Markdown { job, .. }
+        | Content::Svg { job, .. } = &mut self.content {
             *job = None;
         }
     }
 
+    /// 標題列上的小色塊；按下展開色票面板。
     fn background_menu(&mut self, ui: &mut Ui) {
-        ui.menu_button(t("底色"), |ui| {
-            let before = self.colors.clone();
-            let mut choice = |ui: &mut Ui, id: &str, label: &str| {
-                if ui.selectable_label(before == id, label).clicked() {
+        let dark = ui.visuals().dark_mode;
+        let colors = self.prefs.colors();
+        // 沒有用配色時沿用窗格底色（見 `palette`）
+        let follow = if colors.applies(dark) {
+            colors.scheme(dark).get(Role::EditorBg)
+        } else {
+            ui.visuals().faint_bg_color
+        };
+        let button = swatch(ui, &self.colors, vec2(16.0, 16.0), false, follow)
+            .on_hover_text(t("底色"));
+        egui::Popup::menu(&button)
+            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+            .show(|ui| {
+                const CELL: egui::Vec2 = vec2(36.0, 28.0);
+                const GAP: f32 = 6.0;
+                let width = 4.0 * CELL.x + 3.0 * GAP;
+                ui.spacing_mut().item_spacing = vec2(GAP, GAP);
+                ui.set_width(width);
+                let mut chosen = None;
+                let mut pick = |ui: &mut Ui, id: &'static str, size: egui::Vec2, name: &str| {
+                    if swatch(ui, id, size, self.colors == id, follow)
+                        .on_hover_text(name)
+                        .clicked()
+                    {
+                        chosen = Some(id);
+                    }
+                };
+                let wide = vec2(width, CELL.y);
+                pick(ui, "", wide, t("跟隨配色"));
+                for row in BACKGROUNDS.chunks(4) {
+                    ui.horizontal(|ui| {
+                        for &(id, name, _) in row {
+                            pick(ui, id, CELL, t(name));
+                        }
+                    });
+                }
+                pick(ui, CHECKER, wide, t("棋盤格（看透明圖片）"));
+                if let Some(id) = chosen {
                     self.colors = id.to_owned();
                     ui.close();
                 }
-            };
-            choice(ui, "", t("跟隨配色"));
-            for (id, label, _) in BACKGROUNDS {
-                choice(ui, id, t(label));
-            }
-        });
+            });
     }
+
     fn total_size(&mut self, ui: &mut Ui, selected: &[&Entry]) {
         let current = self.sizing.as_ref().is_some_and(|s| {
             s.key.len() == selected.len() && s.key.iter().zip(selected).all(|(k, e)| *k == e.path)
@@ -493,7 +775,9 @@ impl Preview {
         {
             let palette = palette(&self.colors, dark, &self.prefs);
             self.palette = Some((self.colors.clone(), dark, palette));
-            if let Content::Text { job, .. } = &mut self.content {
+            if let Content::Text { job, .. }
+        | Content::Markdown { job, .. }
+        | Content::Svg { job, .. } = &mut self.content {
                 *job = None;
             }
         }
@@ -543,11 +827,81 @@ impl Preview {
                 Content::Image(None, reason) => {
                     ui.weak(reason.map_or_else(|| t("沒有可用的預覽"), Reason::text));
                 }
+                Content::Svg { texture, text, job } => {
+                    if self.raw_markdown {
+                        let job = job
+                            .get_or_insert_with(|| highlight(text, &entry.name, &palette.syntax));
+                        source_view(ui, job);
+                    } else {
+                        let size = texture.resolution_vec2() / ui.ctx().pixels_per_point();
+                        // 上方留給浮動按鈕
+                        let room = (ui.available_size() - vec2(0.0, 32.0)).max(vec2(1.0, 1.0));
+                        let size = size * (room.x / size.x).min(room.y / size.y).min(1.0);
+                        let top = ui.cursor().min.y + 32.0;
+                        let place =
+                            Rect::from_min_size(pos2(area.center().x - size.x / 2.0, top), size);
+                        let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+                        ui.painter().image(texture.id(), place, uv, Color32::WHITE);
+                        let id = ui.scope_id().with("preview-svg");
+                        let response = ui.interact(place, id, egui::Sense::click());
+                        egui_kit_markdown::svg_menu(ui, place, &response, text, &|| {
+                            let (width, height, pixels) = render_svg(text.as_bytes(), Some(2.0))?;
+                            Some(egui::ColorImage::from_rgba_premultiplied(
+                                [width, height],
+                                &pixels,
+                            ))
+                        });
+                    }
+                }
+                Content::Markdown {
+                    text,
+                    blocks,
+                    job,
+                    sync,
+                } => {
+                    if self.raw_markdown {
+                        let job = job
+                            .get_or_insert_with(|| highlight(text, &entry.name, &palette.syntax));
+                        source_view(ui, job);
+                    } else {
+                        ui.ctx()
+                            .data_mut(|d| d.insert_temp(syntax_colors_id(), palette.syntax));
+                        if let Some(y) = sync.anchor_jump.take() {
+                            sync.set_offset = Some(y);
+                        }
+                        let base = entry.path.parent();
+                        egui_kit_markdown::show(ui, blocks, base, 0, sync);
+                        if let Some(url) = egui_kit_markdown::take_clicked_link(ui.ctx()) {
+                            self.link = match egui_kit_markdown::classify_link(&url, base) {
+                                egui_kit_markdown::LinkTarget::File(path) => Some(Link::File(path)),
+                                egui_kit_markdown::LinkTarget::Browser => {
+                                    // 只放行網頁和信箱，其他協定可能啟動任意程式
+                                    let lower = url.to_ascii_lowercase();
+                                    ["http://", "https://", "mailto:"]
+                                        .iter()
+                                        .any(|scheme| lower.starts_with(scheme))
+                                        .then_some(Link::Url(url))
+                                }
+                                egui_kit_markdown::LinkTarget::Anchor => None,
+                            };
+                        }
+                    }
+                }
                 Content::Text {
                     text,
                     truncated,
                     job,
                 } => {
+                    // 本來該排版的類型退回顯示原始碼時，說明原因
+                    let notice = match fs::extension(entry).as_str() {
+                        "tex" => Some(t("無法排版預覽：只支援由數學式組成的 .tex，以下顯示原始碼")),
+                        "svg" => Some(t("無法排版預覽：這個 SVG 畫不出來，以下顯示原始碼")),
+                        _ => None,
+                    };
+                    if let Some(notice) = notice {
+                        ui.add(egui::Label::new(egui::RichText::new(notice).weak()).wrap());
+                        ui.add_space(4.0);
+                    }
                     if *truncated {
                         ui.weak(t("（只顯示前 64 KB）"));
                     }
@@ -590,7 +944,7 @@ mod tests {
             let extension = name.rsplit_once('.').map_or("", |(_, e)| e);
             match load(&path, false, extension) {
                 Loaded::Image(_, reason) => reason,
-                Loaded::Text { .. } => panic!("{name} 不該是文字"),
+                Loaded::Text { .. } | Loaded::Markdown { .. } | Loaded::Svg { .. } => panic!("{name} 不該是文字"),
             }
         };
         for name in ["a.pdf", "a.png", "a.txt", "a.zip", "a"] {
@@ -602,6 +956,53 @@ mod tests {
         assert_eq!(reason("b.zip", b"PK\x03\x04\0\0"), None);
         assert!(matches!(load(&dir, true, ""), Loaded::Image(_, None)));
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn markdown_is_parsed_and_other_text_is_not() {
+        let dir = std::env::temp_dir().join(format!("mfm-markdown-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let loaded = |name: &str| {
+            let path = dir.join(name);
+            std::fs::write(&path, "# 標題\n").unwrap();
+            load(&path, false, name.rsplit_once('.').map_or("", |(_, e)| e))
+        };
+        assert!(matches!(loaded("a.md"), Loaded::Markdown { blocks, .. } if blocks.len() == 1));
+        assert!(matches!(loaded("a.txt"), Loaded::Text { .. }));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn svg_and_math_only_tex_are_drawn() {
+        let dir = std::env::temp_dir().join(format!("mfm-drawn-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let loaded = |name: &str, content: &str| {
+            let path = dir.join(name);
+            std::fs::write(&path, content).unwrap();
+            load(&path, false, name.rsplit_once('.').map_or("", |(_, e)| e))
+        };
+        let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10"><rect width="20" height="10"/></svg>"#;
+        assert!(matches!(loaded("a.svg", svg), Loaded::Svg { pixels: (256, 128, _), .. }));
+        assert!(matches!(loaded("b.svg", "<svg"), Loaded::Text { .. }));
+        assert!(matches!(loaded("a.tex", "$$x^2$$"), Loaded::Markdown { blocks, .. } if blocks.len() == 1));
+        assert!(matches!(loaded("b.tex", "\\documentclass{article}"), Loaded::Text { .. }));
+        for name in ["a.mmd", "a.dot"] {
+            assert!(matches!(loaded(name, "a -> b"), Loaded::Markdown { .. }), "{name}");
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn dark_backgrounds_use_light_text() {
+        let dark: Vec<&str> = BACKGROUNDS
+            .iter()
+            .filter(|b| is_dark(b.2))
+            .map(|b| b.0)
+            .collect();
+        for (id, _, _) in BACKGROUNDS {
+            let expected = id == "bg:black" || id == "bg:gray" || id == "bg:slate" || id.starts_with("bg:dark_");
+            assert_eq!(dark.contains(&id), expected, "{id}");
+        }
     }
 
     #[test]

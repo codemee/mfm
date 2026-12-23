@@ -62,6 +62,14 @@ Upper layers use only what `platform` exports and never check the OS themselves.
 - mfm chooses the language and scheme folders: its own first, then FEditor's.
 - To change both repositories together, see the `egui-kit` README.
 
+## Markdown and diagram preview
+
+- Parsing runs on a background thread and drawing uses `egui_kit_markdown::show`; `.mmd`, `.dot` and `.tex` become blocks that take the same path.
+- At startup `egui_kit_markdown::set_host` supplies colors, button icons, fonts and a "may this file be read" rule (images not yet downloaded from cloud storage are skipped).
+- Only `http`, `https` and `mailto` links are handed to the system; other protocols could launch arbitrary programs.
+- SVG is drawn into a texture with `resvg`.
+- `tex.rs` splits a formula-only `.tex` file into formulas.
+
 ## Data flow
 
 ```

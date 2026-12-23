@@ -30,6 +30,7 @@ src/
 ├─ fs.rs            背景列目錄、監看、自然排序
 ├─ sidebar.rs       快速存取、最愛與資料夾樹
 ├─ preview.rs       預覽窗格
+├─ tex.rs           把只有數學式的 .tex 切成一條條公式
 ├─ thumbs.rs        縮圖工作執行緒與快取
 ├─ dnd.rs           拖放規則與放置區域（與平台無關）
 ├─ config.rs        設定讀寫
@@ -51,6 +52,7 @@ build.rs            Windows 內嵌圖示，macOS 內嵌 Info.plist
 
 ```
             ┌─ egui-kit-syntax   斷詞、內建語言、自訂語言檔
+            ├─ egui-kit-markdown Markdown、數學式、圖表的解析與繪製
   egui-kit ─┼─ egui-kit-scheme   配色格式、內建配色
             └─ egui-kit-tr       翻譯掛鉤
                  ▲          ▲
@@ -61,6 +63,13 @@ build.rs            Windows 內嵌圖示，macOS 內嵌 Info.plist
 - 翻譯表在 mfm，啟動時用 `egui_kit_tr::set_translator` 接上。
 - 語言檔與配色檔的資料夾由 mfm 決定：自己的在前，FEditor 的在後。
 - 本機同時修改兩邊時的做法，見 `egui-kit` 的 README。
+
+## Markdown 與圖表預覽
+
+- 解析在背景執行緒，繪製用 `egui_kit_markdown::show`；`.mmd`、`.dot`、`.tex` 轉成單一區塊後走同一條路。
+- 啟動時用 `egui_kit_markdown::set_host` 提供配色、按鈕圖示、字型，以及「這個檔可不可以讀」（雲端硬碟未下載的圖片不讀）。
+- 網頁連結只放行 `http`、`https`、`mailto`，其他協定可能啟動任意程式。
+- SVG 由 `resvg` 畫成貼圖。
 
 ## 資料流
 

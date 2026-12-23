@@ -9,12 +9,15 @@ chrono = "0.4.46"
 directories = "6.0.0"
 eframe = "0.38"
 egui_dock = { version = "0.23", features = ["serde"] }
-egui_extras = "0.38"
-egui-kit-scheme = { git = "https://github.com/codemee/egui-kit.git", tag = "v0.1.0" }
-egui-kit-syntax = { git = "https://github.com/codemee/egui-kit.git", tag = "v0.1.0" }
-egui-kit-tr = { git = "https://github.com/codemee/egui-kit.git", tag = "v0.1.0" }
+egui_extras = { version = "0.38", features = ["image", "svg"] }
+egui-kit-markdown = { git = "https://github.com/codemee/egui-kit.git", tag = "v0.2.0" }
+egui-kit-scheme = { git = "https://github.com/codemee/egui-kit.git", tag = "v0.2.0" }
+egui-kit-syntax = { git = "https://github.com/codemee/egui-kit.git", tag = "v0.2.0" }
+egui-kit-tr = { git = "https://github.com/codemee/egui-kit.git", tag = "v0.2.0" }
 notify = "8"
 raw-window-handle = "0.6"
+# SVG 預覽
+resvg = { version = "0.45.1", default-features = false, features = ["text", "system-fonts"] }
 ron = "0.12.3"
 serde = { version = "1.0.230", features = ["derive"] }
 sys-locale = "0.3.2"

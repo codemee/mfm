@@ -28,6 +28,37 @@ mod other;
 #[cfg(not(any(windows, target_os = "macos")))]
 pub use self::other::*;
 
+/// 用系統預設程式開啟網址。
+pub fn open_url(url: &str) {
+    #[cfg(windows)]
+    open(Path::new(url));
+    #[cfg(not(windows))]
+    {
+        let program = if cfg!(target_os = "macos") {
+            "open"
+        } else {
+            "xdg-open"
+        };
+        if let Ok(mut child) = std::process::Command::new(program).arg(url).spawn() {
+            std::thread::spawn(move || child.wait());
+        }
+    }
+}
+
+/// 圖表（Mermaid）量字寬與繪字用的系統字型檔內容；`cjk` 取中文後備字型。
+pub fn diagram_font(cjk: bool) -> Option<Vec<u8>> {
+    let candidates: &[&str] = match (cfg!(windows), cjk) {
+        (true, false) => &[r"C:\Windows\Fonts\consola.ttf"],
+        (true, true) => &[r"C:\Windows\Fonts\msjh.ttc"],
+        (false, false) => &["/System/Library/Fonts/Menlo.ttc"],
+        (false, true) => &[
+            "/System/Library/Fonts/PingFang.ttc",
+            "/System/Library/Fonts/STHeiti Light.ttc",
+        ],
+    };
+    candidates.iter().find_map(|path| std::fs::read(path).ok())
+}
+
 /// `sources` 是否都和 `folder` 在同一個磁碟。只看路徑，不存取磁碟。
 #[cfg(windows)]
 pub fn same_volume(sources: &[PathBuf], folder: &Path) -> bool {

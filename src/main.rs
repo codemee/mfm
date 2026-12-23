@@ -13,6 +13,7 @@ mod preview;
 mod settings;
 mod sidebar;
 mod tab;
+mod tex;
 mod theme;
 mod thumbs;
 mod views;
@@ -22,6 +23,7 @@ use eframe::egui;
 fn main() -> eframe::Result {
     // 共用模組的介面字串也走 mfm 的翻譯表
     egui_kit_tr::set_translator(i18n::t);
+    preview::set_markdown_host();
     // Intel 的 Vulkan 驅動在部分機器上會崩潰，預設改用 DX12；使用者仍可用 WGPU_BACKEND 覆寫。
     #[cfg(windows)]
     if std::env::var_os("WGPU_BACKEND").is_none() {
