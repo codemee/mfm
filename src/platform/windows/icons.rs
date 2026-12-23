@@ -1,15 +1,19 @@
 //! 系統檔案圖示。只依副檔名查詢（不讀取檔案本身），可以安全地在介面執行緒呼叫。
 
 use std::ffi::c_void;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use windows::Win32::Graphics::Gdi::{
     BI_RGB, BITMAP, BITMAPINFO, BITMAPINFOHEADER, DIB_RGB_COLORS, DeleteObject, GetDC, GetDIBits,
     GetObjectW, ReleaseDC,
 };
-use windows::Win32::Storage::FileSystem::{FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_NORMAL};
+use windows::Win32::Storage::FileSystem::{
+    FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_NORMAL, GetLogicalDrives,
+};
+use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize};
 use windows::Win32::UI::Shell::{
-    SHFILEINFOW, SHGFI_ICON, SHGFI_LARGEICON, SHGFI_USEFILEATTRIBUTES, SHGetFileInfoW,
+    SHFILEINFOW, SHGFI_DISPLAYNAME, SHGFI_ICON, SHGFI_LARGEICON, SHGFI_USEFILEATTRIBUTES,
+    SHGetFileInfoW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{DestroyIcon, GetIconInfo, HICON, ICONINFO};
 use windows::core::PCWSTR;
@@ -46,6 +50,49 @@ pub fn file_icon(path: &Path, is_dir: bool) -> Option<Rgba> {
         let _ = DestroyIcon(info.hIcon);
         out
     }
+}
+
+/// 系統顯示名稱（例如「下載」、「本機磁碟 (C:)」）與專屬圖示。
+/// 會實際存取該路徑，網路磁碟可能很慢，只能在背景執行緒呼叫。
+pub fn shell_info(path: &Path) -> Option<(String, Option<Rgba>)> {
+    let name = super::wide(path);
+    let mut info = SHFILEINFOW::default();
+    unsafe {
+        let com = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let found = SHGetFileInfoW(
+            PCWSTR(name.as_ptr()),
+            Default::default(),
+            Some(&mut info),
+            size_of::<SHFILEINFOW>() as u32,
+            SHGFI_DISPLAYNAME | SHGFI_ICON | SHGFI_LARGEICON,
+        );
+        let mut out = None;
+        if found != 0 {
+            let length = info.szDisplayName.iter().position(|&c| c == 0).unwrap_or(0);
+            let label = String::from_utf16_lossy(&info.szDisplayName[..length]);
+            let mut icon = None;
+            if !info.hIcon.is_invalid() {
+                icon = hicon_to_rgba(info.hIcon);
+                let _ = DestroyIcon(info.hIcon);
+            }
+            if !label.is_empty() {
+                out = Some((label, icon));
+            }
+        }
+        if com.is_ok() {
+            CoUninitialize();
+        }
+        out
+    }
+}
+
+/// 目前掛載的磁碟根目錄。
+pub fn drives() -> Vec<PathBuf> {
+    let mask = unsafe { GetLogicalDrives() };
+    (0..26u8)
+        .filter(|i| mask & (1 << i) != 0)
+        .map(|i| PathBuf::from(format!("{}:\\", char::from(b'A' + i))))
+        .collect()
 }
 
 fn hicon_to_rgba(icon: HICON) -> Option<Rgba> {

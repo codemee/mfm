@@ -6,6 +6,7 @@ mod dnd;
 mod fs;
 mod layout;
 mod platform;
+mod sidebar;
 mod tab;
 mod theme;
 mod views;

@@ -57,6 +57,37 @@ fn read(path: &Path) -> std::io::Result<Vec<Entry>> {
     Ok(out)
 }
 
+/// 資料夾樹的節點。
+pub struct Folder {
+    pub path: PathBuf,
+    pub name: String,
+    pub hidden: bool,
+}
+
+fn read_folders(path: &Path) -> Vec<Folder> {
+    let mut entries = read(path).unwrap_or_default();
+    entries.retain(|e| e.is_dir);
+    sort(&mut entries, SortKey::Name, true);
+    entries
+        .into_iter()
+        .map(|e| Folder {
+            path: e.path,
+            name: e.name,
+            hidden: e.hidden,
+        })
+        .collect()
+}
+
+/// 在背景列出子資料夾。
+pub fn load_folders(path: PathBuf, ctx: egui::Context) -> Receiver<Vec<Folder>> {
+    let (tx, rx) = channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(read_folders(&path));
+        ctx.request_repaint();
+    });
+    rx
+}
+
 /// 在背景列出資料夾；之後資料夾有變動時會設定 `dirty` 並喚醒介面。
 pub fn load(path: PathBuf, dirty: Arc<AtomicBool>, ctx: egui::Context) -> Receiver<Listing> {
     let (tx, rx) = channel();

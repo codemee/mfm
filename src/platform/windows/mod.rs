@@ -27,7 +27,7 @@ pub use context_menu::ContextMenu;
 pub use dragdrop::start_drag;
 pub use fileops::{delete, rename, transfer};
 pub use hook::take_paste_request;
-pub use icons::file_icon;
+pub use icons::{drives, file_icon, shell_info};
 
 static MAIN_WINDOW: AtomicIsize = AtomicIsize::new(0);
 

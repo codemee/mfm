@@ -31,6 +31,25 @@ pub fn file_icon(_path: &Path, _is_dir: bool) -> Option<(usize, usize, Vec<u8>)>
     None
 }
 
+pub fn shell_info(path: &Path) -> Option<(String, Option<(usize, usize, Vec<u8>)>)> {
+    let name = path.file_name()?.to_string_lossy().into_owned();
+    Some((name, None))
+}
+
+/// macOS 的磁碟掛在 `/Volumes` 下。
+pub fn drives() -> Vec<std::path::PathBuf> {
+    let volumes: Vec<_> = std::fs::read_dir("/Volumes")
+        .into_iter()
+        .flatten()
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .collect();
+    if volumes.is_empty() {
+        vec!["/".into()]
+    } else {
+        volumes
+    }
+}
+
 type Done = Box<dyn FnOnce() + Send>;
 
 pub fn init<T>(_frame: &T, _ctx: &eframe::egui::Context) {}

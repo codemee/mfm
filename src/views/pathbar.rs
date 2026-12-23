@@ -17,7 +17,7 @@ fn parse(text: &str) -> PathBuf {
     PathBuf::from(text)
 }
 
-pub fn show(ui: &mut Ui, tab: &mut Tab, zones: &mut Vec<Zone>) {
+pub fn show(ui: &mut Ui, tab: &mut Tab, show_hidden: bool, zones: &mut Vec<Zone>) {
     ui.horizontal(|ui| {
         if icon_button(ui, Icon::Back, !tab.back.is_empty(), "上一頁 (Alt+←)") {
             tab.go_back();
@@ -31,19 +31,69 @@ pub fn show(ui: &mut Ui, tab: &mut Tab, zones: &mut Vec<Zone>) {
         if icon_button(ui, Icon::Refresh, true, "重新整理 (F5)") {
             tab.reload(ui.ctx());
         }
-        if tab.path_edit.is_some() {
-            edit(ui, tab);
+        let filter_width = if tab.filter.is_some() {
+            (ui.available_width() * 0.45).min(190.0)
         } else {
-            breadcrumbs(ui, tab, zones);
+            24.0
+        };
+        let width = (ui.available_width() - filter_width - ui.spacing().item_spacing.x).max(0.0);
+        if tab.path_edit.is_some() {
+            edit(ui, tab, width);
+        } else {
+            breadcrumbs(ui, tab, width, zones);
         }
+        filter(ui, tab, show_hidden);
     });
 }
 
-fn edit(ui: &mut Ui, tab: &mut Tab) {
+/// 即時篩選：未開啟時是放大鏡按鈕。
+fn filter(ui: &mut Ui, tab: &mut Tab, show_hidden: bool) {
+    let Some(text) = tab.filter.as_mut() else {
+        if icon_button(ui, Icon::Search, true, "篩選 (Ctrl+F)") {
+            tab.open_filter();
+        }
+        return;
+    };
+    let close_width = 24.0 + ui.spacing().item_spacing.x;
+    let response = ui.add(
+        egui::TextEdit::singleline(text)
+            .id_salt(("filter", tab.id))
+            .hint_text("篩選…")
+            .desired_width((ui.available_width() - close_width - 8.0).max(0.0)),
+    );
+    let empty = text.trim().is_empty();
+    if tab.focus_filter {
+        tab.focus_filter = false;
+        response.request_focus();
+    }
+    if response.changed() {
+        tab.prune_selection(show_hidden);
+    }
+    let mut close = icon_button(ui, Icon::Close, true, "取消篩選 (Esc)");
+    if response.lost_focus() {
+        let (enter, escape) = ui.input(|i| {
+            (
+                i.key_pressed(egui::Key::Enter),
+                i.key_pressed(egui::Key::Escape),
+            )
+        });
+        // Enter 選取第一個符合的項目，接著可用方向鍵移動
+        if enter && let Some(&first) = tab.visible(show_hidden).first() {
+            tab.select_only(tab.entries[first].path.clone());
+        }
+        close |= escape || (empty && !enter);
+    }
+    if close {
+        tab.filter = None;
+        tab.scroll_to_cursor = true;
+    }
+}
+
+fn edit(ui: &mut Ui, tab: &mut Tab, width: f32) {
     let Some(text) = tab.path_edit.as_mut() else {
         return;
     };
-    let response = ui.add(egui::TextEdit::singleline(text).desired_width(f32::INFINITY));
+    let response = ui.add(egui::TextEdit::singleline(text).desired_width((width - 8.0).max(0.0)));
     if tab.focus_path_edit {
         tab.focus_path_edit = false;
         response.request_focus();
@@ -57,11 +107,10 @@ fn edit(ui: &mut Ui, tab: &mut Tab) {
     }
 }
 
-fn breadcrumbs(ui: &mut Ui, tab: &mut Tab, zones: &mut Vec<Zone>) {
+fn breadcrumbs(ui: &mut Ui, tab: &mut Tab, width: f32, zones: &mut Vec<Zone>) {
     let mut parts: Vec<PathBuf> = tab.path.ancestors().map(Path::to_path_buf).collect();
     parts.reverse();
     let mut target = None;
-    let width = ui.available_width();
     let (rect, background) = ui.allocate_exact_size(vec2(width, 24.0), Sense::click());
     let mut child = ui.new_child(
         egui::UiBuilder::new()

@@ -13,7 +13,22 @@ use crate::tab::Tab;
 pub struct Config {
     pub window_size: [f32; 2],
     pub show_hidden: bool,
+    #[serde(default = "yes")]
+    pub show_sidebar: bool,
+    #[serde(default = "sidebar_width")]
+    pub sidebar_width: f32,
+    /// `None` 表示尚未自訂，使用系統的常用資料夾。
+    #[serde(default)]
+    pub favorites: Option<Vec<PathBuf>>,
     pub dock: Option<DockState<Tab>>,
+}
+
+fn yes() -> bool {
+    true
+}
+
+fn sidebar_width() -> f32 {
+    200.0
 }
 
 impl Default for Config {
@@ -21,6 +36,9 @@ impl Default for Config {
         Self {
             window_size: [1100.0, 700.0],
             show_hidden: false,
+            show_sidebar: yes(),
+            sidebar_width: sidebar_width(),
+            favorites: None,
             dock: None,
         }
     }
@@ -58,6 +76,14 @@ impl Config {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_settings_without_sidebar_fields() {
+        let old = "(window_size: (800.0, 600.0), show_hidden: true, dock: None)";
+        let config: Config = ron::from_str(old).unwrap();
+        assert!(config.show_sidebar && config.show_hidden);
+        assert!(config.favorites.is_none());
+    }
 
     #[test]
     fn layout_round_trip() {

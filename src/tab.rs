@@ -63,6 +63,11 @@ pub struct Tab {
     pub focus_path_edit: bool,
     #[serde(skip)]
     pub renaming: Option<Rename>,
+    /// 非 `None` 時顯示篩選框，清單只列出名稱符合的項目。
+    #[serde(skip)]
+    pub filter: Option<String>,
+    #[serde(skip)]
+    pub focus_filter: bool,
     /// 下次讀到這個項目時選取它；`true` 表示同時進入重新命名。
     #[serde(skip)]
     pub pending: Option<(PathBuf, bool)>,
@@ -96,6 +101,8 @@ impl Tab {
             path_edit: None,
             focus_path_edit: false,
             renaming: None,
+            filter: None,
+            focus_filter: false,
             pending: None,
             dirty: Arc::default(),
             loading: None,
@@ -163,6 +170,10 @@ impl Tab {
         if self.entries.iter().any(|e| &e.path == path) {
             let (path, rename) = (path.clone(), *rename);
             self.pending = None;
+            // 新項目不符合篩選條件時取消篩選，才看得到它
+            if !self.filter_matches(path.file_name().unwrap_or_default()) {
+                self.filter = None;
+            }
             self.select_only(path);
             if rename {
                 self.start_rename();
@@ -203,6 +214,7 @@ impl Tab {
         self.cursor = None;
         self.path_edit = None;
         self.renaming = None;
+        self.filter = None;
         self.pending = None;
         self.loading = None;
         self.loaded = false;
@@ -254,10 +266,39 @@ impl Tab {
         fs::sort(&mut self.entries, self.sort_key, self.ascending);
     }
 
+    /// 依顯示順序回傳看得到的項目（套用隱藏檔設定與篩選）。
     pub fn visible(&self, show_hidden: bool) -> Vec<usize> {
         (0..self.entries.len())
             .filter(|&i| show_hidden || !self.entries[i].hidden)
+            .filter(|&i| self.filter_matches(self.entries[i].name.as_ref()))
             .collect()
+    }
+
+    /// 以空白分隔的每個詞都要出現在名稱中，不分大小寫。
+    fn filter_matches(&self, name: &std::ffi::OsStr) -> bool {
+        let Some(filter) = &self.filter else {
+            return true;
+        };
+        let name = name.to_string_lossy().to_lowercase();
+        filter
+            .to_lowercase()
+            .split_whitespace()
+            .all(|word| name.contains(word))
+    }
+
+    /// 篩選條件改變後，取消選取看不到的項目，刪除等操作才不會波及它們。
+    pub fn prune_selection(&mut self, show_hidden: bool) {
+        let visible: HashSet<PathBuf> = self
+            .visible(show_hidden)
+            .into_iter()
+            .map(|i| self.entries[i].path.clone())
+            .collect();
+        self.selected.retain(|p| visible.contains(p));
+    }
+
+    pub fn open_filter(&mut self) {
+        self.filter.get_or_insert_default();
+        self.focus_filter = true;
     }
 
     pub fn select_only(&mut self, path: PathBuf) {
@@ -359,6 +400,20 @@ mod tests {
         assert_eq!(tab.path, PathBuf::from("a/b"));
         assert!(tab.selected.contains(Path::new("a/b/c")));
         assert!(tab.forward.is_empty());
+    }
+
+    #[test]
+    fn filter_hides_and_deselects() {
+        let mut tab = tab_with(&["Report 2026.pdf", "report.txt", "notes.txt"]);
+        let visible = tab.visible(false);
+        tab.click(&visible, 0, false, false);
+        tab.click(&visible, 2, false, true);
+        tab.filter = Some("REPORT txt".into());
+        assert_eq!(tab.visible(false), [1]);
+        tab.prune_selection(false);
+        assert_eq!(tab.selection(), [Path::new("root").join("report.txt")]);
+        tab.navigate("elsewhere".into());
+        assert!(tab.filter.is_none());
     }
 
     #[test]

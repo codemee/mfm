@@ -49,6 +49,9 @@ pub enum Icon {
     Forward,
     Up,
     Refresh,
+    Search,
+    Close,
+    Sidebar,
 }
 
 impl Icon {
@@ -76,6 +79,29 @@ impl Icon {
                     .collect();
                 vec![arc, vec![(20.0, 4.0), (20.0, 9.0), (15.0, 9.0)]]
             }
+            Icon::Search => {
+                let circle = (0..=24)
+                    .map(|i| {
+                        let a = (i as f32 * 15.0).to_radians();
+                        (11.0 + 7.0 * a.cos(), 11.0 + 7.0 * a.sin())
+                    })
+                    .collect();
+                vec![circle, vec![(16.0, 16.0), (21.0, 21.0)]]
+            }
+            Icon::Close => vec![
+                vec![(6.0, 6.0), (18.0, 18.0)],
+                vec![(18.0, 6.0), (6.0, 18.0)],
+            ],
+            Icon::Sidebar => vec![
+                vec![
+                    (3.0, 4.0),
+                    (21.0, 4.0),
+                    (21.0, 20.0),
+                    (3.0, 20.0),
+                    (3.0, 4.0),
+                ],
+                vec![(9.0, 4.0), (9.0, 20.0)],
+            ],
         }
     }
 }

@@ -13,8 +13,9 @@ use crate::config::Config;
 use crate::dnd::{self, Zone};
 use crate::layout;
 use crate::platform::{self, ContextMenu, MenuTarget};
+use crate::sidebar::Sidebar;
 use crate::tab::Tab;
-use crate::theme;
+use crate::theme::{self, Icon, icon_button};
 use crate::views::{self, Action, Icons};
 
 const AUTOSAVE_INTERVAL: Duration = Duration::from_secs(5);
@@ -67,7 +68,7 @@ impl TabViewer for Viewer<'_> {
             rect: ui.clip_rect(),
             folder: tab.path.clone(),
         });
-        views::pathbar::show(ui, tab, &mut self.zones);
+        views::pathbar::show(ui, tab, self.show_hidden, &mut self.zones);
         // 路徑列可能剛換了資料夾
         self.zones[whole].folder = tab.path.clone();
         ui.separator();
@@ -101,8 +102,17 @@ impl TabViewer for Viewer<'_> {
                 if tab.is_loading() && tab.entries.is_empty() {
                     ui.spinner();
                 }
-                let total = tab.visible(self.show_hidden).len();
-                let mut text = format!("{total} 個項目");
+                let shown = tab.visible(self.show_hidden).len();
+                let mut text = if tab.filter.as_ref().is_some_and(|f| !f.trim().is_empty()) {
+                    let total = tab
+                        .entries
+                        .iter()
+                        .filter(|e| self.show_hidden || !e.hidden)
+                        .count();
+                    format!("篩選中：{shown} / {total} 個項目")
+                } else {
+                    format!("{shown} 個項目")
+                };
                 if !tab.selected.is_empty() {
                     text += &format!("　已選取 {} 個", tab.selected.len());
                 }
@@ -126,6 +136,10 @@ impl TabViewer for Viewer<'_> {
 
     fn context_menu(&mut self, ui: &mut Ui, tab: &mut Tab, path: NodePath) {
         let folder = tab.path.clone();
+        if ui.button("加到最愛").clicked() {
+            self.actions.push(Action::AddFavorite(folder.clone()));
+            ui.close();
+        }
         if ui.button("複製頁籤").clicked() {
             self.layout
                 .push(LayoutCommand::Duplicate(path, folder.clone()));
@@ -198,6 +212,9 @@ pub struct App {
     zoom: Option<(DockState<Tab>, NodePath)>,
     show_hidden: bool,
     window_size: [f32; 2],
+    sidebar: Sidebar,
+    show_sidebar: bool,
+    sidebar_width: f32,
     icons: Icons,
     menu: ContextMenu,
     saved: String,
@@ -226,6 +243,9 @@ impl App {
             zoom: None,
             show_hidden: config.show_hidden,
             window_size: config.window_size,
+            sidebar: Sidebar::new(config.favorites),
+            show_sidebar: config.show_sidebar,
+            sidebar_width: config.sidebar_width,
             icons: Icons::default(),
             menu: ContextMenu::new(),
             saved: String::new(),
@@ -355,6 +375,7 @@ impl App {
         while let Ok(event) = self.events.1.try_recv() {
             match event {
                 Event::Changed => {
+                    self.sidebar.refresh();
                     for (_, tab) in self.dock.iter_all_tabs_mut() {
                         tab.dirty.store(true, Ordering::Relaxed);
                     }
@@ -467,6 +488,14 @@ impl App {
         if pressed(Modifiers::COMMAND, Key::H) {
             self.show_hidden = !self.show_hidden;
         }
+        if pressed(Modifiers::COMMAND, Key::B) {
+            self.show_sidebar = !self.show_sidebar;
+        }
+        if pressed(Modifiers::COMMAND, Key::D)
+            && let Some(folder) = self.active_tab().map(|t| t.path.clone())
+        {
+            self.sidebar.add_favorite(folder);
+        }
         let Some(leaf) = self.focused_leaf() else {
             return;
         };
@@ -496,6 +525,8 @@ impl App {
         } else if pressed(Modifiers::COMMAND, Key::L) {
             tab.path_edit = Some(tab.path.display().to_string());
             tab.focus_path_edit = true;
+        } else if pressed(Modifiers::COMMAND, Key::F) {
+            tab.open_filter();
         } else if pressed(Modifiers::COMMAND, Key::A) {
             tab.selected = tab
                 .visible(show_hidden)
@@ -503,7 +534,12 @@ impl App {
                 .map(|i| tab.entries[i].path.clone())
                 .collect();
         } else if pressed(Modifiers::NONE, Key::Escape) {
-            tab.selected.clear();
+            // 第一次取消選取，再按一次取消篩選
+            if tab.selected.is_empty() {
+                tab.filter = None;
+            } else {
+                tab.selected.clear();
+            }
         } else if pressed(Modifiers::SHIFT, Key::ArrowDown) {
             tab.move_cursor(&tab.visible(show_hidden), 1, true);
         } else if pressed(Modifiers::SHIFT, Key::ArrowUp) {
@@ -520,6 +556,43 @@ impl App {
         }
     }
 
+    fn sidebar_panel(&mut self, ui: &mut Ui, actions: &mut Vec<Action>, zones: &mut Vec<Zone>) {
+        let fill = ui.visuals().faint_bg_color;
+        let frame = egui::Frame::new().fill(fill).inner_margin(6);
+        if !self.show_sidebar {
+            egui::Panel::left("sidebar-collapsed")
+                .exact_size(36.0)
+                .resizable(false)
+                .frame(frame)
+                .show(ui, |ui| {
+                    if icon_button(ui, Icon::Sidebar, true, "顯示側邊欄 (Ctrl+B)") {
+                        self.show_sidebar = true;
+                    }
+                });
+            return;
+        }
+        let current = self.active_tab().map(|t| t.path.clone());
+        let panel = egui::Panel::left("sidebar")
+            .default_size(self.sidebar_width)
+            .size_range(150.0..=400.0)
+            .resizable(true)
+            .frame(frame)
+            .show(ui, |ui| {
+                self.sidebar.show(
+                    ui,
+                    current.as_deref(),
+                    self.show_hidden,
+                    &mut self.icons,
+                    actions,
+                    zones,
+                )
+            });
+        self.sidebar_width = panel.response.rect.width();
+        if panel.inner {
+            self.show_sidebar = false;
+        }
+    }
+
     fn save(&mut self) {
         // 保存的永遠是完整版面
         let zoomed = self.unzoom();
@@ -528,6 +601,9 @@ impl App {
         let config = Config {
             window_size: self.window_size,
             show_hidden: self.show_hidden,
+            show_sidebar: self.show_sidebar,
+            sidebar_width: self.sidebar_width,
+            favorites: Some(self.sidebar.favorites.clone()),
             dock: Some(dock),
         };
         if let Some(text) = config.serialize()
@@ -562,12 +638,14 @@ impl eframe::App for App {
         self.shortcuts(&ctx);
 
         let mut actions = Vec::new();
+        let mut sidebar_zones = Vec::new();
+        self.sidebar_panel(ui, &mut actions, &mut sidebar_zones);
         let mut viewer = Viewer {
             show_hidden: self.show_hidden,
             cut: &self.cut,
             zoomed: self.zoom.is_some(),
             double_clicked: None,
-            zones: Vec::new(),
+            zones: sidebar_zones,
             icons: &mut self.icons,
             actions: &mut actions,
             layout: Vec::new(),
@@ -624,6 +702,13 @@ impl eframe::App for App {
         for action in actions {
             match action {
                 Action::Open(path) => self.open(&path),
+                // 不先檢查是否存在，沒有回應的網路磁碟才不會卡住介面
+                Action::Navigate(path) => {
+                    if let Some(tab) = self.active_tab() {
+                        tab.navigate(path);
+                    }
+                }
+                Action::AddFavorite(path) => self.sidebar.add_favorite(path),
                 Action::StartDrag(id) => {
                     if let Some(tab) = self.tab_mut(id) {
                         platform::start_drag(tab.selection());
