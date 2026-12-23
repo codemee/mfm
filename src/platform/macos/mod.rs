@@ -1,6 +1,16 @@
 //! macOS 平台層。
 
+mod dialogs;
+mod fileops;
+mod main_loop;
+mod transfer;
+
 use std::path::Path;
+
+use objc2::rc::Retained;
+use objc2_foundation::{NSNumber, NSURL, NSURLIsPackageKey};
+
+pub use fileops::{delete, rename, transfer};
 
 use super::MenuTarget;
 
@@ -69,8 +79,6 @@ pub fn quick_access() -> Vec<std::path::PathBuf> {
     Vec::new()
 }
 
-type Done = Box<dyn FnOnce() + Send>;
-
 pub fn init<T>(_frame: &T, _ctx: &eframe::egui::Context) {}
 
 pub fn set_max_button(_rect: eframe::egui::Rect, _pixels_per_point: f32) {}
@@ -99,26 +107,27 @@ pub fn clipboard_sequence() -> u32 {
     0
 }
 
-pub fn delete(_paths: Vec<std::path::PathBuf>, _permanent: bool, done: Done) {
-    done();
-}
-
-pub fn transfer(
-    _paths: Vec<std::path::PathBuf>,
-    _folder: std::path::PathBuf,
-    _moving: bool,
-    done: Done,
-) {
-    done();
-}
-
-pub fn rename(path: std::path::PathBuf, name: String, done: Done) {
-    let target = path.with_file_name(name);
-    // `rename` 會直接蓋掉同名檔案
-    if target.symlink_metadata().is_err() {
-        let _ = std::fs::rename(&path, target);
-    }
-    done();
-}
-
 pub fn start_drag(_paths: Vec<std::path::PathBuf>) {}
+
+/// 檔案路徑轉成 `NSURL`。
+fn file_url(path: &Path) -> Option<Retained<NSURL>> {
+    NSURL::from_file_path(path)
+}
+
+/// 看起來像單一檔案的資料夾（`.app` 等）。
+fn is_package(path: &Path) -> bool {
+    // 套件一定有副檔名，一般資料夾不必多查
+    if path.extension().is_none() || !path.is_dir() {
+        return false;
+    }
+    let Some(url) = file_url(path) else {
+        return false;
+    };
+    let mut value = None;
+    // SAFETY: `NSURLIsPackageKey` 的值是 NSNumber
+    let found = unsafe { url.getResourceValue_forKey_error(&mut value, NSURLIsPackageKey) };
+    found.is_ok()
+        && value
+            .and_then(|v| v.downcast::<NSNumber>().ok())
+            .is_some_and(|v| v.boolValue())
+}

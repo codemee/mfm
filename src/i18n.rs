@@ -188,6 +188,81 @@ const ENGLISH: &[(&str, &str)] = &[
     ("全選／取消選取", "Select all / none"),
     ("篩選…", "Filter…"),
     ("取消篩選 (Esc)", "Clear filter (Esc)"),
+    // macOS 的檔案操作
+    (" 拷貝", " copy"),
+    ("無法處理這個項目", "This item cannot be processed"),
+    (
+        "不能放進自己或自己的子資料夾",
+        "A folder cannot be placed inside itself",
+    ),
+    (
+        "來源和目標是同一個檔案",
+        "The source and the target are the same file",
+    ),
+    (
+        "目標已經有同名的項目",
+        "The destination already has an item with this name",
+    ),
+    (
+        "不支援這種特殊檔案",
+        "This kind of special file is not supported",
+    ),
+    (
+        "複製期間來源有變動，已保留來源",
+        "The source changed while copying and was kept",
+    ),
+    (
+        "裡面掛載了其他磁碟，已略過",
+        "Skipped because another disk is mounted inside",
+    ),
+    (
+        "目的地已經有「{name}」",
+        "“{name}” already exists in the destination",
+    ),
+    ("原有的：{info}", "Existing: {info}"),
+    ("要放進來的：{info}", "Incoming: {info}"),
+    ("保留兩者", "Keep both"),
+    ("取代", "Replace"),
+    ("合併", "Merge"),
+    ("略過", "Skip"),
+    ("停止", "Stop"),
+    ("套用到其他同名項目", "Apply to other conflicts"),
+    ("取消", "Cancel"),
+    ("好", "OK"),
+    ("…還有 {count} 個", "…and {count} more"),
+    ("「{name}」", "“{name}”"),
+    ("{count} 個項目", "{count} items"),
+    ("正在刪除", "Deleting"),
+    ("正在移到垃圾桶", "Moving to Trash"),
+    ("正在搬移", "Moving"),
+    ("正在複製", "Copying"),
+    ("有些項目無法刪除", "Some items could not be deleted"),
+    (
+        "有些項目無法移到垃圾桶",
+        "Some items could not be moved to the Trash",
+    ),
+    ("有些項目無法搬移", "Some items could not be moved"),
+    ("有些項目無法複製", "Some items could not be copied"),
+    ("要永久刪除{items}嗎？", "Permanently delete {items}?"),
+    ("永久刪除", "Delete permanently"),
+    ("這個動作無法復原。", "This cannot be undone."),
+    (
+        "這個磁碟沒有垃圾桶，刪除後無法復原。",
+        "This disk has no Trash, so deleting cannot be undone.",
+    ),
+    (
+        "名稱不能是空白或只有點。",
+        "The name cannot be blank or only dots.",
+    ),
+    ("名稱不能包含「/」。", "The name cannot contain “/”."),
+    (
+        "無法把「{old}」改名為「{new}」",
+        "Cannot rename “{old}” to “{new}”",
+    ),
+    (
+        "這個位置已經有同名的項目。",
+        "An item with this name already exists here.",
+    ),
 ];
 
 #[cfg(test)]
@@ -236,6 +311,9 @@ mod tests {
             include_str!("sidebar.rs"),
             include_str!("views/details.rs"),
             include_str!("views/pathbar.rs"),
+            include_str!("platform/macos/dialogs.rs"),
+            include_str!("platform/macos/fileops.rs"),
+            include_str!("platform/macos/transfer.rs"),
         ];
         let missing: Vec<String> = sources
             .iter()
