@@ -6,7 +6,11 @@ use std::time::SystemTime;
 
 use chrono::{DateTime, Local};
 use eframe::egui::text::{CCursor, CCursorRange};
-use eframe::egui::{self, Align, Layout, Sense, Ui, vec2};
+use eframe::egui::{
+    self, Align, Layout, Sense, Ui,
+    scroll_area::{DragScroll, ScrollSource},
+    vec2,
+};
 use egui_extras::{Column, TableBuilder};
 
 use super::{Action, Icons, background_input, item_input, marquee};
@@ -16,6 +20,10 @@ use crate::i18n::{fill, t};
 use crate::tab::Tab;
 
 const ROW_HEIGHT: f32 = 24.0;
+/// 名稱欄的最小寬度。
+const NAME_WIDTH: f32 = 160.0;
+/// 修改日期、類型、大小三欄的初始寬度。
+const COLUMN_WIDTHS: [f32; 3] = [130.0, 90.0, 80.0];
 
 pub fn format_time(time: Option<SystemTime>) -> String {
     time.map(|t| {
@@ -85,6 +93,7 @@ pub(super) fn rename_editor(ui: &mut Ui, tab: &mut Tab, entry: &Entry, actions: 
     }
 }
 
+/// 窗格放不下所有欄位時可以左右捲動。
 pub fn show(
     ui: &mut Ui,
     tab: &mut Tab,
@@ -94,6 +103,46 @@ pub fn show(
     actions: &mut Vec<Action>,
     zones: &mut Vec<Zone>,
 ) {
+    // 欄寬可以拖曳調整，用上一幀量到的值算出整張表需要多寬
+    let widths_id = egui::Id::unique(("details-columns", tab.id));
+    let fixed: f32 = ui
+        .data(|d| d.get_temp(widths_id))
+        .unwrap_or_else(|| COLUMN_WIDTHS.iter().sum());
+    let needed = NAME_WIDTH
+        + fixed
+        + 3.0 * ui.spacing().item_spacing.x
+        + ui.spacing().scroll.allocated_width();
+    // 兩個方向用同一種細捲軸；滑鼠沒移上去時也淡淡顯示，才知道還有內容可以捲
+    let previous_style = ui.spacing().scroll;
+    ui.spacing_mut().scroll.dormant_handle_opacity = 0.4;
+    egui::ScrollArea::horizontal()
+        .id_salt(("details", tab.id))
+        .auto_shrink(false)
+        // 預設最少 64 點高，矮窗格會把狀態列擠出畫面
+        .min_scrolled_height(0.0)
+        // 拖曳是用來搬檔案和框選，不捲動
+        .scroll_source(ScrollSource {
+            drag: DragScroll::Never,
+            ..ScrollSource::ALL
+        })
+        .show(ui, |ui| {
+            ui.set_width(needed.max(ui.available_width()));
+            let measured = table(ui, tab, show_hidden, cut, icons, actions, zones);
+            ui.data_mut(|d| d.insert_temp(widths_id, measured));
+        });
+    ui.spacing_mut().scroll = previous_style;
+}
+
+/// 回傳名稱以外三欄目前的總寬度。
+fn table(
+    ui: &mut Ui,
+    tab: &mut Tab,
+    show_hidden: bool,
+    cut: &HashSet<PathBuf>,
+    icons: &mut Icons,
+    actions: &mut Vec<Action>,
+    zones: &mut Vec<Zone>,
+) -> f32 {
     let visible = tab.visible(show_hidden);
     let modifiers = ui.input(|i| i.modifiers);
 
@@ -130,21 +179,21 @@ pub fn show(
         // 預設最少 200 點高，矮窗格會把狀態列擠出畫面
         .min_scrolled_height(0.0)
         .cell_layout(Layout::left_to_right(Align::Center))
-        .column(Column::remainder().at_least(160.0).clip(true))
+        .column(Column::remainder().at_least(NAME_WIDTH).clip(true))
         .column(
-            Column::initial(130.0)
+            Column::initial(COLUMN_WIDTHS[0])
                 .at_least(60.0)
                 .resizable(true)
                 .clip(true),
         )
         .column(
-            Column::initial(90.0)
+            Column::initial(COLUMN_WIDTHS[1])
                 .at_least(50.0)
                 .resizable(true)
                 .clip(true),
         )
         .column(
-            Column::initial(80.0)
+            Column::initial(COLUMN_WIDTHS[2])
                 .at_least(50.0)
                 .resizable(true)
                 .clip(true),
@@ -156,6 +205,7 @@ pub fn show(
         tab.scroll_to_cursor = false;
     }
 
+    let mut fixed = 0.0;
     table
         .header(ROW_HEIGHT, |mut header| {
             for (title, key) in [
@@ -164,7 +214,7 @@ pub fn show(
                 ("類型", SortKey::Kind),
                 ("大小", SortKey::Size),
             ] {
-                header.col(|ui| {
+                let (rect, _) = header.col(|ui| {
                     let arrow = match (tab.sort_key == key, tab.ascending) {
                         (false, _) => "",
                         (true, true) => " ↑",
@@ -175,6 +225,9 @@ pub fn show(
                         clicked_header = Some(key);
                     }
                 });
+                if key != SortKey::Name {
+                    fixed += rect.width();
+                }
             }
         })
         .body(|mut body| {
@@ -252,6 +305,7 @@ pub fn show(
         let end = (frame.bottom() / pitch).ceil().clamp(0.0, rows) as usize;
         marquee::apply(ui, tab, frame, top, clip, &visible[first..end.max(first)]);
     }
+    fixed
 }
 
 #[cfg(test)]
