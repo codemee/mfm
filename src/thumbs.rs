@@ -46,8 +46,19 @@ impl Default for Thumbs {
     }
 }
 
+/// 有些顯示卡讀整塊全透明的貼圖區域時會讀出雜色（資料夾圖示上下出現紅色塊）。
+/// 把全透明像素隔一格改成 1/255 的黑色，肉眼看不出來，區塊內容就不會全部相同。
+pub fn break_up_transparency(width: usize, pixels: &mut [u8]) {
+    for (i, p) in pixels.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+        if p[3] == 0 && (i % width + i / width).is_multiple_of(2) {
+            *p = [0, 0, 0, 1];
+        }
+    }
+}
+
 /// 把預乘 alpha 的像素上傳成貼圖。
-pub fn upload(ctx: &egui::Context, (w, h, pixels): platform::Pixels) -> TextureHandle {
+pub fn upload(ctx: &egui::Context, (w, h, mut pixels): platform::Pixels) -> TextureHandle {
+    break_up_transparency(w, &mut pixels);
     let image = ColorImage::from_rgba_premultiplied([w, h], &pixels);
     ctx.load_texture("thumbnail", image, TextureOptions::LINEAR)
 }

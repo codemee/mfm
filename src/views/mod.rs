@@ -98,8 +98,9 @@ pub fn background_input(response: &egui::Response, tab: &mut Tab, actions: &mut 
 /// 把 RGBA 像素上傳成貼圖。
 pub fn texture(
     ctx: &egui::Context,
-    (w, h, pixels): (usize, usize, Vec<u8>),
+    (w, h, mut pixels): (usize, usize, Vec<u8>),
 ) -> Option<TextureHandle> {
+    crate::thumbs::break_up_transparency(w, &mut pixels);
     let image = ColorImage::from_rgba_unmultiplied([w, h], &pixels);
     Some(ctx.load_texture("file-icon", image, TextureOptions::LINEAR))
 }
