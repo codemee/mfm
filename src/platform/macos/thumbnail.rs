@@ -92,8 +92,12 @@ mod tests {
     #[test]
     fn thumbnail_of_an_image() {
         let image = Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/images/main.png");
-        let (width, height, _) = thumbnail(&image, 200).unwrap();
-        // 保持原圖比例，不是正方形的圖示
-        assert!(width == 200 && height < 200, "{width}×{height}");
+        // 大張預覽保持原圖比例，不加外框
+        let (width, height, _) = thumbnail(&image, LARGE).unwrap();
+        assert!(width == LARGE && height < LARGE, "{width}×{height}");
+        // 小縮圖是有內容的圖片，不是這種檔案的通用圖示
+        let small = thumbnail(&image, 200).unwrap();
+        assert!(small.0 <= 200 && small.1 <= 200);
+        assert_ne!(small, icons::large_icon(&image, 200).unwrap());
     }
 }
