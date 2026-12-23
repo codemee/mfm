@@ -9,14 +9,14 @@ use eframe::egui::text::{CCursor, CCursorRange};
 use eframe::egui::{self, Align, Layout, Sense, Ui, vec2};
 use egui_extras::{Column, TableBuilder};
 
-use super::{Action, Icons};
+use super::{Action, Icons, background_input, item_input};
 use crate::dnd::Zone;
 use crate::fs::{self, Entry, SortKey};
 use crate::tab::Tab;
 
 const ROW_HEIGHT: f32 = 24.0;
 
-fn format_time(time: Option<SystemTime>) -> String {
+pub fn format_time(time: Option<SystemTime>) -> String {
     time.map(|t| {
         DateTime::<Local>::from(t)
             .format("%Y/%m/%d %H:%M")
@@ -39,7 +39,7 @@ pub fn format_size(bytes: u64) -> String {
     format!("{value:.1} {}", UNITS[unit])
 }
 
-fn kind(entry: &Entry) -> String {
+pub fn kind(entry: &Entry) -> String {
     let ext = fs::extension(entry);
     match (entry.is_dir, ext.is_empty()) {
         (true, _) => "資料夾".into(),
@@ -49,7 +49,7 @@ fn kind(entry: &Entry) -> String {
 }
 
 /// 清單內的檔名輸入框。`Enter` 或點別處確定，`Esc` 取消。
-fn rename_editor(ui: &mut Ui, tab: &mut Tab, entry: &Entry, actions: &mut Vec<Action>) {
+pub(super) fn rename_editor(ui: &mut Ui, tab: &mut Tab, entry: &Entry, actions: &mut Vec<Action>) {
     let id = tab.id;
     let Some(rename) = tab.renaming.as_mut() else {
         return;
@@ -217,46 +217,16 @@ pub fn show(
                         folder: entry.path.clone(),
                     });
                 }
-                if response.drag_started_by(egui::PointerButton::Primary) {
-                    if !selected {
-                        tab.click(&visible, index, false, false);
-                    }
-                    actions.push(Action::StartDrag(tab.id));
-                } else if response.double_clicked() {
-                    actions.push(if entry.is_dir && modifiers.command {
-                        Action::OpenInNewTab(entry.path.clone())
-                    } else {
-                        Action::Open(entry.path.clone())
-                    });
-                } else if response.clicked() {
-                    tab.click(&visible, index, modifiers.command, modifiers.shift);
-                } else if response.middle_clicked() && entry.is_dir {
-                    actions.push(Action::OpenInNewTab(entry.path.clone()));
-                } else if response.secondary_clicked() {
-                    // 右鍵點在未選取的項目上時，改為只選它
-                    if !selected {
-                        tab.click(&visible, index, false, false);
-                    }
-                    actions.push(Action::Menu {
-                        tab: tab.id,
-                        background: false,
-                    });
-                }
+                item_input(
+                    &response, tab, &visible, index, modifiers, selected, actions,
+                );
             });
         });
 
     if let Some(key) = clicked_header {
         tab.set_sort(key);
     }
-    if background.clicked() {
-        tab.selected.clear();
-    } else if background.secondary_clicked() {
-        tab.selected.clear();
-        actions.push(Action::Menu {
-            tab: tab.id,
-            background: true,
-        });
-    }
+    background_input(&background, tab, actions);
 }
 
 #[cfg(test)]

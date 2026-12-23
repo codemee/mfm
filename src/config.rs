@@ -21,6 +21,10 @@ pub struct Config {
     #[serde(default)]
     pub favorites: Option<Vec<PathBuf>>,
     pub dock: Option<DockState<Tab>>,
+    #[serde(default)]
+    pub show_preview: bool,
+    #[serde(default = "preview_width")]
+    pub preview_width: f32,
 }
 
 fn yes() -> bool {
@@ -29,6 +33,10 @@ fn yes() -> bool {
 
 fn sidebar_width() -> f32 {
     200.0
+}
+
+fn preview_width() -> f32 {
+    280.0
 }
 
 impl Default for Config {
@@ -40,6 +48,8 @@ impl Default for Config {
             sidebar_width: sidebar_width(),
             favorites: None,
             dock: None,
+            show_preview: false,
+            preview_width: preview_width(),
         }
     }
 }

@@ -29,11 +29,23 @@ pub struct Rename {
     pub focus: bool,
 }
 
+#[derive(Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum View {
+    #[default]
+    Details,
+    Grid,
+}
+
 #[derive(Serialize, Deserialize)]
 pub struct Tab {
     pub path: PathBuf,
     pub sort_key: SortKey,
     pub ascending: bool,
+    #[serde(default)]
+    pub view: View,
+    /// 圖示檢視每列的項目數，方向鍵上下移動用。
+    #[serde(skip)]
+    pub columns: usize,
 
     #[serde(skip, default = "next_id")]
     pub id: u64,
@@ -89,6 +101,8 @@ impl Tab {
             path,
             sort_key: SortKey::Name,
             ascending: true,
+            view: View::Details,
+            columns: 1,
             id: next_id(),
             back: Vec::new(),
             forward: Vec::new(),
@@ -337,6 +351,14 @@ impl Tab {
             }
         }
         self.cursor = Some(path);
+    }
+
+    /// 方向鍵上下移動一次跨過幾個項目。
+    pub fn row_step(&self) -> isize {
+        match self.view {
+            View::Details => 1,
+            View::Grid => self.columns.max(1) as isize,
+        }
     }
 
     /// 鍵盤上下移動游標。

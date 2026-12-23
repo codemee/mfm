@@ -13,9 +13,11 @@ use crate::config::Config;
 use crate::dnd::{self, Zone};
 use crate::layout;
 use crate::platform::{self, ContextMenu, MenuTarget};
+use crate::preview::Preview;
 use crate::sidebar::Sidebar;
-use crate::tab::Tab;
+use crate::tab::{Tab, View};
 use crate::theme::{self, Icon, icon_button};
+use crate::thumbs::Thumbs;
 use crate::views::{self, Action, Icons};
 
 const AUTOSAVE_INTERVAL: Duration = Duration::from_secs(5);
@@ -45,6 +47,7 @@ struct Viewer<'a> {
     /// 這一幀畫出來的拖放目標。
     zones: Vec<Zone>,
     icons: &'a mut Icons,
+    thumbs: &'a mut Thumbs,
     actions: &'a mut Vec<Action>,
     layout: Vec<LayoutCommand>,
 }
@@ -68,7 +71,7 @@ impl TabViewer for Viewer<'_> {
             rect: ui.clip_rect(),
             folder: tab.path.clone(),
         });
-        views::pathbar::show(ui, tab, self.show_hidden, &mut self.zones);
+        views::pathbar::show(ui, tab, self.show_hidden, &mut self.zones, self.actions);
         // 路徑列可能剛換了資料夾
         self.zones[whole].folder = tab.path.clone();
         ui.separator();
@@ -84,15 +87,27 @@ impl TabViewer for Viewer<'_> {
         let status = egui::Rect::from_min_max(egui::pos2(full.min.x, split), full.max);
         ui.scope_builder(egui::UiBuilder::new().max_rect(list), |ui| {
             ui.set_clip_rect(list.intersect(ui.clip_rect()));
-            views::details::show(
-                ui,
-                tab,
-                self.show_hidden,
-                self.cut,
-                self.icons,
-                self.actions,
-                &mut self.zones,
-            );
+            match tab.view {
+                View::Details => views::details::show(
+                    ui,
+                    tab,
+                    self.show_hidden,
+                    self.cut,
+                    self.icons,
+                    self.actions,
+                    &mut self.zones,
+                ),
+                View::Grid => views::grid::show(
+                    ui,
+                    tab,
+                    self.show_hidden,
+                    self.cut,
+                    self.icons,
+                    self.thumbs,
+                    self.actions,
+                    &mut self.zones,
+                ),
+            }
         });
         ui.scope_builder(
             egui::UiBuilder::new()
@@ -216,6 +231,10 @@ pub struct App {
     show_sidebar: bool,
     sidebar_width: f32,
     icons: Icons,
+    thumbs: Thumbs,
+    preview: Preview,
+    show_preview: bool,
+    preview_width: f32,
     menu: ContextMenu,
     saved: String,
     last_save: Instant,
@@ -247,6 +266,10 @@ impl App {
             show_sidebar: config.show_sidebar,
             sidebar_width: config.sidebar_width,
             icons: Icons::default(),
+            thumbs: Thumbs::default(),
+            preview: Preview::default(),
+            show_preview: config.show_preview,
+            preview_width: config.preview_width,
             menu: ContextMenu::new(),
             saved: String::new(),
             last_save: Instant::now(),
@@ -488,6 +511,9 @@ impl App {
         if pressed(Modifiers::COMMAND, Key::H) {
             self.show_hidden = !self.show_hidden;
         }
+        if pressed(Modifiers::ALT, Key::P) {
+            self.show_preview = !self.show_preview;
+        }
         if pressed(Modifiers::COMMAND, Key::B) {
             self.show_sidebar = !self.show_sidebar;
         }
@@ -525,6 +551,12 @@ impl App {
         } else if pressed(Modifiers::COMMAND, Key::L) {
             tab.path_edit = Some(tab.path.display().to_string());
             tab.focus_path_edit = true;
+        } else if pressed(Modifiers::COMMAND, Key::Num1) {
+            tab.view = View::Details;
+            tab.scroll_to_cursor = true;
+        } else if pressed(Modifiers::COMMAND, Key::Num2) {
+            tab.view = View::Grid;
+            tab.scroll_to_cursor = true;
         } else if pressed(Modifiers::COMMAND, Key::F) {
             tab.open_filter();
         } else if pressed(Modifiers::COMMAND, Key::A) {
@@ -541,12 +573,20 @@ impl App {
                 tab.selected.clear();
             }
         } else if pressed(Modifiers::SHIFT, Key::ArrowDown) {
-            tab.move_cursor(&tab.visible(show_hidden), 1, true);
+            tab.move_cursor(&tab.visible(show_hidden), tab.row_step(), true);
         } else if pressed(Modifiers::SHIFT, Key::ArrowUp) {
-            tab.move_cursor(&tab.visible(show_hidden), -1, true);
+            tab.move_cursor(&tab.visible(show_hidden), -tab.row_step(), true);
         } else if pressed(Modifiers::NONE, Key::ArrowDown) {
-            tab.move_cursor(&tab.visible(show_hidden), 1, false);
+            tab.move_cursor(&tab.visible(show_hidden), tab.row_step(), false);
         } else if pressed(Modifiers::NONE, Key::ArrowUp) {
+            tab.move_cursor(&tab.visible(show_hidden), -tab.row_step(), false);
+        } else if tab.view == View::Grid && pressed(Modifiers::SHIFT, Key::ArrowRight) {
+            tab.move_cursor(&tab.visible(show_hidden), 1, true);
+        } else if tab.view == View::Grid && pressed(Modifiers::SHIFT, Key::ArrowLeft) {
+            tab.move_cursor(&tab.visible(show_hidden), -1, true);
+        } else if tab.view == View::Grid && pressed(Modifiers::NONE, Key::ArrowRight) {
+            tab.move_cursor(&tab.visible(show_hidden), 1, false);
+        } else if tab.view == View::Grid && pressed(Modifiers::NONE, Key::ArrowLeft) {
             tab.move_cursor(&tab.visible(show_hidden), -1, false);
         } else if pressed(Modifiers::NONE, Key::Enter)
             && let [path] = tab.selection().as_slice()
@@ -593,6 +633,42 @@ impl App {
         }
     }
 
+    fn preview_panel(&mut self, ui: &mut Ui) {
+        let fill = ui.visuals().faint_bg_color;
+        let frame = egui::Frame::new().fill(fill).inner_margin(6);
+        if !self.show_preview {
+            egui::Panel::right("preview-collapsed")
+                .exact_size(36.0)
+                .resizable(false)
+                .frame(frame)
+                .show(ui, |ui| {
+                    if icon_button(ui, Icon::Preview, true, "顯示預覽窗格 (Alt+P)") {
+                        self.show_preview = true;
+                    }
+                });
+            return;
+        }
+        let tab = self.focused_leaf().and_then(|p| {
+            let leaf = self.dock.leaf(p).ok()?;
+            leaf.tabs.get(leaf.active.0)
+        });
+        let panel = egui::Panel::right("preview")
+            .default_size(self.preview_width)
+            .size_range(200.0..=700.0)
+            .resizable(true)
+            .frame(frame)
+            .show(ui, |ui| {
+                let close = self.preview.show(ui, tab);
+                // 佔滿寬度，內容較窄時窗格才不會縮回去
+                ui.allocate_space(egui::vec2(ui.available_width(), 0.0));
+                close
+            });
+        self.preview_width = panel.response.rect.width();
+        if panel.inner {
+            self.show_preview = false;
+        }
+    }
+
     fn save(&mut self) {
         // 保存的永遠是完整版面
         let zoomed = self.unzoom();
@@ -605,6 +681,8 @@ impl App {
             sidebar_width: self.sidebar_width,
             favorites: Some(self.sidebar.favorites.clone()),
             dock: Some(dock),
+            show_preview: self.show_preview,
+            preview_width: self.preview_width,
         };
         if let Some(text) = config.serialize()
             && text != self.saved
@@ -634,12 +712,14 @@ impl eframe::App for App {
                 self.window_size = [rect.width(), rect.height()];
             }
         });
+        self.thumbs.begin_frame(&ctx);
         self.handle_events(&ctx);
         self.shortcuts(&ctx);
 
         let mut actions = Vec::new();
         let mut sidebar_zones = Vec::new();
         self.sidebar_panel(ui, &mut actions, &mut sidebar_zones);
+        self.preview_panel(ui);
         let mut viewer = Viewer {
             show_hidden: self.show_hidden,
             cut: &self.cut,
@@ -647,6 +727,7 @@ impl eframe::App for App {
             double_clicked: None,
             zones: sidebar_zones,
             icons: &mut self.icons,
+            thumbs: &mut self.thumbs,
             actions: &mut actions,
             layout: Vec::new(),
         };
@@ -709,6 +790,7 @@ impl eframe::App for App {
                     }
                 }
                 Action::AddFavorite(path) => self.sidebar.add_favorite(path),
+                Action::TogglePreview => self.show_preview = !self.show_preview,
                 Action::StartDrag(id) => {
                     if let Some(tab) = self.tab_mut(id) {
                         platform::start_drag(tab.selection());

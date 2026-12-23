@@ -52,6 +52,8 @@ pub enum Icon {
     Search,
     Close,
     Sidebar,
+    View,
+    Preview,
 }
 
 impl Icon {
@@ -92,6 +94,28 @@ impl Icon {
                 vec![(6.0, 6.0), (18.0, 18.0)],
                 vec![(18.0, 6.0), (6.0, 18.0)],
             ],
+            Icon::View => [(4.0, 4.0), (13.0, 4.0), (4.0, 13.0), (13.0, 13.0)]
+                .into_iter()
+                .map(|(x, y)| {
+                    vec![
+                        (x, y),
+                        (x + 7.0, y),
+                        (x + 7.0, y + 7.0),
+                        (x, y + 7.0),
+                        (x, y),
+                    ]
+                })
+                .collect(),
+            Icon::Preview => vec![
+                vec![
+                    (3.0, 4.0),
+                    (21.0, 4.0),
+                    (21.0, 20.0),
+                    (3.0, 20.0),
+                    (3.0, 4.0),
+                ],
+                vec![(15.0, 4.0), (15.0, 20.0)],
+            ],
             Icon::Sidebar => vec![
                 vec![
                     (3.0, 4.0),
@@ -107,6 +131,11 @@ impl Icon {
 }
 
 pub fn icon_button(ui: &mut Ui, icon: Icon, enabled: bool, tooltip: &str) -> bool {
+    icon_response(ui, icon, enabled, tooltip).clicked() && enabled
+}
+
+/// 需要在按鈕上掛選單時使用。
+pub fn icon_response(ui: &mut Ui, icon: Icon, enabled: bool, tooltip: &str) -> egui::Response {
     let sense = if enabled {
         Sense::click()
     } else {
@@ -135,5 +164,5 @@ pub fn icon_button(ui: &mut Ui, icon: Icon, enabled: bool, tooltip: &str) -> boo
         ui.painter()
             .add(egui::Shape::line(points, Stroke::new(1.4, color)));
     }
-    response.on_hover_text(tooltip).clicked() && enabled
+    response.on_hover_text(tooltip)
 }

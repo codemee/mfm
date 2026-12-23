@@ -6,6 +6,7 @@ mod fileops;
 mod hook;
 mod icons;
 mod pidl;
+mod thumbnail;
 
 use std::os::windows::ffi::OsStrExt;
 use std::os::windows::fs::MetadataExt;
@@ -28,6 +29,10 @@ pub use dragdrop::start_drag;
 pub use fileops::{delete, rename, transfer};
 pub use hook::take_paste_request;
 pub use icons::{drives, file_icon, shell_info};
+pub use thumbnail::{decode_ansi, is_online_only, thumbnail};
+
+/// 寬、高與 RGBA 像素。
+pub type Pixels = (usize, usize, Vec<u8>);
 
 static MAIN_WINDOW: AtomicIsize = AtomicIsize::new(0);
 

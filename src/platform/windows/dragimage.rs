@@ -20,10 +20,10 @@ use windows::core::{PCWSTR, Result};
 use super::wide;
 
 /// 由上而下排列、預乘 alpha 的 BGRA 像素。
-struct Image {
-    width: usize,
-    height: usize,
-    pixels: Vec<u8>,
+pub(super) struct Image {
+    pub width: usize,
+    pub height: usize,
+    pub pixels: Vec<u8>,
 }
 
 /// 最多疊幾張圖示。
@@ -46,7 +46,7 @@ fn header(width: usize, height: usize) -> BITMAPINFO {
     }
 }
 
-fn read_bitmap(bitmap: HBITMAP) -> Option<Image> {
+pub(super) fn read_bitmap(bitmap: HBITMAP) -> Option<Image> {
     unsafe {
         let mut info = BITMAP::default();
         let got = GetObjectW(

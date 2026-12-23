@@ -50,6 +50,21 @@ pub fn drives() -> Vec<std::path::PathBuf> {
     }
 }
 
+/// 寬、高與 RGBA 像素。
+pub type Pixels = (usize, usize, Vec<u8>);
+
+pub fn thumbnail(_path: &Path, _size: usize) -> Option<Pixels> {
+    None
+}
+
+pub fn is_online_only(_path: &Path) -> bool {
+    false
+}
+
+pub fn decode_ansi(bytes: &[u8]) -> Option<String> {
+    Some(String::from_utf8_lossy(bytes).into_owned())
+}
+
 type Done = Box<dyn FnOnce() + Send>;
 
 pub fn init<T>(_frame: &T, _ctx: &eframe::egui::Context) {}

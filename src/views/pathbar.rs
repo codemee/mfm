@@ -4,9 +4,11 @@ use std::path::{Path, PathBuf};
 
 use eframe::egui::{self, Align, Layout, Sense, Ui, vec2};
 
+use super::Action;
 use crate::dnd::Zone;
-use crate::tab::Tab;
-use crate::theme::{Icon, icon_button};
+use crate::fs::SortKey;
+use crate::tab::{Tab, View};
+use crate::theme::{Icon, icon_button, icon_response};
 
 /// 輸入的文字轉成路徑：去掉引號，並把 `D:` 補成 `D:\`。
 fn parse(text: &str) -> PathBuf {
@@ -17,7 +19,13 @@ fn parse(text: &str) -> PathBuf {
     PathBuf::from(text)
 }
 
-pub fn show(ui: &mut Ui, tab: &mut Tab, show_hidden: bool, zones: &mut Vec<Zone>) {
+pub fn show(
+    ui: &mut Ui,
+    tab: &mut Tab,
+    show_hidden: bool,
+    zones: &mut Vec<Zone>,
+    actions: &mut Vec<Action>,
+) {
     ui.horizontal(|ui| {
         if icon_button(ui, Icon::Back, !tab.back.is_empty(), "上一頁 (Alt+←)") {
             tab.go_back();
@@ -36,13 +44,57 @@ pub fn show(ui: &mut Ui, tab: &mut Tab, show_hidden: bool, zones: &mut Vec<Zone>
         } else {
             24.0
         };
-        let width = (ui.available_width() - filter_width - ui.spacing().item_spacing.x).max(0.0);
+        let spacing = ui.spacing().item_spacing.x;
+        let width = (ui.available_width() - filter_width - 24.0 - spacing * 2.0).max(0.0);
         if tab.path_edit.is_some() {
             edit(ui, tab, width);
         } else {
             breadcrumbs(ui, tab, width, zones);
         }
+        view_menu(ui, tab, actions);
         filter(ui, tab, show_hidden);
+    });
+}
+
+/// 檢視方式、排序與預覽窗格。
+fn view_menu(ui: &mut Ui, tab: &mut Tab, actions: &mut Vec<Action>) {
+    let button = icon_response(ui, Icon::View, true, "檢視與排序");
+    egui::Popup::menu(&button).show(|ui| {
+        for (view, label) in [
+            (View::Details, "詳細清單 (Ctrl+1)"),
+            (View::Grid, "圖示 (Ctrl+2)"),
+        ] {
+            if ui.radio(tab.view == view, label).clicked() {
+                tab.view = view;
+                tab.scroll_to_cursor = true;
+                ui.close();
+            }
+        }
+        ui.separator();
+        for (key, label) in [
+            (SortKey::Name, "依名稱"),
+            (SortKey::Modified, "依修改日期"),
+            (SortKey::Kind, "依類型"),
+            (SortKey::Size, "依大小"),
+        ] {
+            let arrow = match (tab.sort_key == key, tab.ascending) {
+                (false, _) => "",
+                (true, true) => " ↑",
+                (true, false) => " ↓",
+            };
+            if ui
+                .radio(tab.sort_key == key, format!("{label}{arrow}"))
+                .clicked()
+            {
+                tab.set_sort(key);
+                ui.close();
+            }
+        }
+        ui.separator();
+        if ui.button("預覽窗格 (Alt+P)").clicked() {
+            actions.push(Action::TogglePreview);
+            ui.close();
+        }
     });
 }
 

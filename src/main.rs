@@ -6,9 +6,11 @@ mod dnd;
 mod fs;
 mod layout;
 mod platform;
+mod preview;
 mod sidebar;
 mod tab;
 mod theme;
+mod thumbs;
 mod views;
 
 use eframe::egui;
