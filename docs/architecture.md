@@ -13,6 +13,7 @@
 | 語法上色、配色 | [`egui-kit`](https://github.com/codemee/egui-kit)（與 FEditor 共用） |
 | 設定保存 | `serde` + `ron` |
 | Windows 整合 | `windows` crate |
+| macOS 整合 | `objc2` 系列（AppKit、Foundation、Quick Look） |
 
 ## 模組
 
@@ -37,9 +38,11 @@ src/
 └─ platform/
    ├─ windows/      右鍵功能表、檔案操作、剪貼簿、拖放、圖示與縮圖、
    │                快速存取、自繪標題列的視窗行為
+   ├─ macos/        同一組介面的 macOS 實作（見下方）
+   ├─ keys.rs       各平台的快捷鍵與提示文字
    └─ other.rs      其他平台的暫時實作
 assets/             應用程式圖示與產生腳本（`uv run assets/make_icon.py`）
-build.rs            把圖示內嵌進 exe
+build.rs            Windows 內嵌圖示，macOS 內嵌 Info.plist
 ```
 
 上層只使用 `platform` 匯出的介面，不自行判斷平台。
@@ -79,6 +82,13 @@ build.rs            把圖示內嵌進 exe
 | 拖出檔案 | 主執行緒的訊息迴圈 | `SHDoDragDrop` 必須在視窗執行緒，且不能在 egui 繪製途中 |
 | 縮圖 | 3 條工作執行緒，後要求先處理 | 捲動時看得到的項目先出現 |
 
+上表的功能表、檔案操作與拖放是 Windows 的做法，macOS 如下：
+
+| 工作 | 執行位置 | 原因 |
+|---|---|---|
+| 功能表、對話框、開始拖曳 | 主執行緒，用 `main_loop::on_main` 排到事件處理之外 | AppKit 只能在主執行緒使用，而 winit 的事件處理不能重入 |
+| 複製、移動、刪除、壓縮 | 各自的執行緒；要詢問時用 `ask_main` 等待主執行緒的回答 | 大量檔案不能卡住介面 |
+
 ## Windows 整合要點
 
 - **右鍵功能表**：轉送 `IContextMenu2/3` 訊息讓子功能表正常運作；「重新命名」攔下來改在清單內編輯。
@@ -87,9 +97,31 @@ build.rs            把圖示內嵌進 exe
 - **拖放**：停用 winit 內建拖放，自行實作 `IDropTarget`。介面每一幀公布「哪塊區域代表哪個資料夾」，系統通知時據此查詢。
 - **雲端檔案**：帶有「存取時下載」屬性的檔案不讀取內容。
 
+## macOS 整合要點
+
+| 檔案（`platform/macos/`） | 內容 |
+|---|---|
+| `main_loop.rs` | 把工作排到主執行緒 |
+| `transfer.rs`、`fileops.rs` | 複製、移動、刪除的核心，與背景執行、詢問的外層 |
+| `compress.rs` | 壓縮成 zip |
+| `dialogs.rs` | 詢問、錯誤與進度視窗 |
+| `clipboard.rs`、`dragdrop.rs` | 剪貼簿與拖放 |
+| `context_menu.rs`、`responder.rs` | 右鍵功能表，以及服務、快速查看需要的回應鏈物件 |
+| `hook.rs` | 主視窗的事件掛鉤 |
+| `icons.rs`、`thumbnail.rs`、`places.rs`、`text.rs` | 圖示、縮圖、磁碟與側邊欄、舊編碼文字 |
+
+- **檔案操作**：用 `copyfile` 複製（APFS 上直接 clone）。先寫到 `.mfm-*.partial` 暫存檔，完成後用 `renamex_np` 的 `RENAME_EXCL` 改名，目標已存在就失敗，不會覆蓋。
+- **剪貼簿**：file URL，與 Finder 互通。「剪下」是 mfm 自己的標記，其他程式看不到，貼上時視為複製。
+- **鍵盤**：剪貼簿只有檔案時 egui 不一定收到 `⌘V`，由 `NSEvent` 的 local monitor 攔截；`Control`＋點擊也在這裡換成右鍵。
+- **服務**：`NSWindow` 不會把服務的查詢傳給下一個回應者，所以 `Responder` 插在 winit 的視圖和視窗之間。
+- **取得資訊**：呼叫 Finder 提供的 `Finder/Show Info` 服務，不需要自動化權限。
+- **拖放**：蓋一層透明視圖接收拖放，`hitTest:` 回傳 nil 讓滑鼠事件穿過去。拖曳會吃掉放開滑鼠的事件，結束後要補送給 egui。mfm 作為來源時不刪除檔案，搬移由放下的一方完成。
+- **同一磁碟**：比較裝置編號；查不到時當成不同磁碟，也就是複製。
+- **系統資料夾名稱**：執行檔內嵌的 `Info.plist` 設定 `CFBundleAllowMixedLocalizations`，「下載項目」等名稱才會依系統語言顯示。
+
 ## 設定檔
 
-位置：`%APPDATA%\mfm\config\layout.ron`。每 5 秒與結束時保存，先寫暫存檔再改名。
+位置：Windows 為 `%APPDATA%\mfm\config\layout.ron`，macOS 為 `~/Library/Application Support/mfm/layout.ron`。每 5 秒與結束時保存，先寫暫存檔再改名。
 
 使用 RON 而非 JSON，因為版面資料含有無限大的座標值，JSON 無法往返。
 
@@ -101,9 +133,16 @@ cargo clippy --all-targets
 cargo run
 ```
 
-部分測試會實際呼叫 Windows Shell（在暫存資料夾中複製、移動檔案，建立功能表與縮圖）。
+部分測試會實際呼叫系統功能（在暫存資料夾中複製、移動檔案，建立縮圖；Windows 另外包括功能表）。
+
+在 macOS 上可以檢查 Windows 版的程式碼：
+
+```bash
+rustup target add x86_64-pc-windows-msvc
+cargo clippy --all-targets --target x86_64-pc-windows-msvc
+```
 
 ## 語法與配色檔
 
-- 位置：`%APPDATA%\mfm\config\syntax\`、`themes\`。
-- 讀取順序：mfm 的資料夾優先，其次是 FEditor 的 `%APPDATA%\feditor\`。
+- 位置：mfm 設定資料夾裡的 `syntax`、`themes`。
+- 讀取順序：mfm 的資料夾優先，其次是 FEditor 的（Windows 為 `%APPDATA%\feditor\`，macOS 為 `~/Library/Application Support/feditor/`）。

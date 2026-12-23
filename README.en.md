@@ -2,15 +2,19 @@
 
 [繁體中文](README.md) ｜ [Technical notes](docs/architecture.en.md)
 
-A desktop replacement for File Explorer: split panes any way you like, keep multiple tabs in each pane, rearrange them by dragging, and still use the native right-click menu.
+A desktop replacement for File Explorer and Finder: split panes any way you like, keep multiple tabs in each pane, rearrange them by dragging, and exchange files with the rest of the system.
 
 ![mfm main window](docs/images/main.en.png)
 
-> **Windows** only for now. The macOS version is not finished.
+> Runs on **Windows** and **macOS**. Screenshots are from the Windows version.
+>
+> Where the text says `Ctrl`, press `⌘` on macOS; keys that differ are listed separately.
 
 ## Installation
 
 There are no prebuilt binaries yet, so you need to build it.
+
+### Windows
 
 1. Install Rust (latest stable) and the Visual Studio Build Tools (C++):
    ```powershell
@@ -27,15 +31,35 @@ There are no prebuilt binaries yet, so you need to build it.
    .\target\release\mfm.exe D:\Photos
    ```
 
+### macOS
+
+1. Install the Xcode command line tools and Rust:
+   ```bash
+   xcode-select --install
+   brew install rust
+   ```
+2. Clone and build:
+   ```bash
+   git clone https://github.com/codemee/mfm.git
+   cd mfm
+   cargo build --release
+   ```
+3. Run it, optionally with a folder:
+   ```bash
+   ./target/release/mfm ~/Pictures
+   ```
+
+macOS asks for permission the first time you browse folders such as Desktop, Documents or Downloads.
+
 ## Toolbar
 
-The title bar doubles as the toolbar. Drag an empty spot to move the window; double-click to maximize or restore.
+On Windows the title bar doubles as the toolbar: drag an empty spot to move the window, double-click to maximize or restore. macOS uses the system title bar with the toolbar below it.
 
-| Button | Does | Key |
-|:-:|---|---|
-| ![folder tree](docs/images/icon-tree.png) | Show or hide the sidebar | `Ctrl+B` |
-| ![preview](docs/images/icon-preview.png) | Show or hide the preview pane | `Alt+P` |
-| ![more](docs/images/icon-more.png) | Interface language, appearance and colors | |
+| Button | Does | Windows | macOS |
+|:-:|---|---|---|
+| ![folder tree](docs/images/icon-tree.png) | Show or hide the sidebar | `Ctrl+B` | `⌘B` |
+| ![preview](docs/images/icon-preview.png) | Show or hide the preview pane | `Alt+P` | `⇧⌘P` |
+| ![more](docs/images/icon-more.png) | Interface language, appearance and colors | | |
 
 ## Panes and tabs
 
@@ -54,12 +78,12 @@ The title bar doubles as the toolbar. Drag an empty spot to move the window; dou
 
 ## Browsing
 
-| Button | Does | Key |
-|:-:|---|---|
-| ![back](docs/images/icon-back.png) | Back | `Alt+←`, `Backspace` |
-| ![forward](docs/images/icon-forward.png) | Forward | `Alt+→` |
-| ![up](docs/images/icon-up.png) | Up one level | `Alt+↑` |
-| ![refresh](docs/images/icon-refresh.png) | Refresh | `F5` |
+| Button | Does | Windows | macOS |
+|:-:|---|---|---|
+| ![back](docs/images/icon-back.png) | Back | `Alt+←`, `Backspace` | `⌘[` |
+| ![forward](docs/images/icon-forward.png) | Forward | `Alt+→` | `⌘]` |
+| ![up](docs/images/icon-up.png) | Up one level | `Alt+↑` | `⌘↑` |
+| ![refresh](docs/images/icon-refresh.png) | Refresh | `F5` | `⌘R` |
 
 - Click any part of the path to jump there; click the empty part (or press `Ctrl+L`) to type a path.
 - Double-click to open; `Ctrl`+double-click or middle-click a folder to open it in a new tab.
@@ -77,11 +101,11 @@ The title bar doubles as the toolbar. Drag an empty spot to move the window; dou
 
 Press ![view](docs/images/icon-view.png) to choose the view and sort order. In the details list you can also click a column header. Each tab remembers its own.
 
-| View | Key |
-|---|---|
-| Details | `Ctrl+1` |
-| Medium icons | `Ctrl+2` |
-| Large icons | `Ctrl+3` |
+| View | Windows | macOS |
+|---|---|---|
+| Details | `Ctrl+1` | `⌘1` |
+| Medium icons | `Ctrl+2` | `⌘2` |
+| Large icons | `Ctrl+3` | `⌘3` |
 
 "All shortcuts" in the same menu lists every key.
 
@@ -98,7 +122,7 @@ Press ![view](docs/images/icon-view.png) to choose the view and sort order. In t
 
 | Section | Contents |
 |---|---|
-| Quick access | The same folders as File Explorer's Quick access |
+| Quick access | The folders in File Explorer's Quick access or Finder's sidebar |
 | Favorites | Folders you pick |
 | This PC | Drives and the folder tree |
 
@@ -137,10 +161,17 @@ Press ![view](docs/images/icon-view.png) to choose the view and sort order. In t
 
 FEditor is not required. The file formats are the same as FEditor's; "Syntax folder" and "Themes folder" in the panel open the locations.
 
+Both live in mfm's settings folder:
+
+| System | Settings folder |
+|---|---|
+| Windows | `%APPDATA%\mfm\config` |
+| macOS | `~/Library/Application Support/mfm` |
+
 | Kind | Location |
 |---|---|
-| Syntax | `%APPDATA%\mfm\config\syntax\*.conf` |
-| Schemes | `%APPDATA%\mfm\config\themes\*.conf` |
+| Syntax | `syntax/*.conf` |
+| Schemes | `themes/*.conf` |
 
 Syntax file example:
 
@@ -166,32 +197,50 @@ syn_keyword = #ffb454
 
 ## File operations
 
+### Context menu on Windows
+
 Right-clicking a file opens **the system's own context menu**, including "Send to", "Open with" and third-party entries such as archivers. Right-clicking empty space gives the folder menu (including "New"). `Shift`+right-click shows more entries.
 
-| Action | Key |
+### Context menu on macOS
+
+Finder's menu cannot be embedded in other programs, so mfm provides similar entries. `Control`-click works as a right-click.
+
+| Where | Entries |
 |---|---|
-| Copy / cut / paste (works with File Explorer) | `Ctrl+C` / `Ctrl+X` / `Ctrl+V` |
-| Move to Recycle Bin | `Delete` |
-| Delete permanently | `Shift+Delete` |
-| Rename | `F2` |
-| New folder | `Ctrl+Shift+N` |
-| Show hidden items | `Ctrl+H` |
+| Files, folders | Open, Open with, Show in Finder, Quick Look, Get Info, Rename, Copy, Cut, Copy path, Compress, Share, Services, Move to Trash |
+| Empty space | New folder, Paste, Get Info, Copy path, Open in Finder or Terminal, Services |
+
+- Hold `Shift` while opening the menu to add "Delete permanently".
+- Copying or moving onto an existing name always asks first and never overwrites silently. Longer operations show progress and can be cancelled.
+
+### Keys
+
+| Action | Windows | macOS |
+|---|---|---|
+| Copy / cut / paste (works with File Explorer and Finder) | `Ctrl+C` / `Ctrl+X` / `Ctrl+V` | `⌘C` / `⌘X` / `⌘V` |
+| Move to Recycle Bin / Trash | `Delete` | `⌘⌫` |
+| Delete permanently | `Shift+Delete` | `⌥⌘⌫` |
+| Rename | `F2` | `F2` |
+| New folder | `Ctrl+Shift+N` | `⇧⌘N` |
+| Show hidden items | `Ctrl+H` | `⇧⌘.` |
 
 ### Drag and drop
 
-Drop onto another pane, a folder, a tab, the path bar or the sidebar, or drag to and from File Explorer and other programs.
+Drop onto another pane, a folder, a tab, the path bar or the sidebar, or drag to and from File Explorer, Finder and other programs.
 
 | Situation | Result |
 |---|---|
 | Same drive | Move |
 | Different drive | Copy |
-| Holding `Ctrl` | Copy |
-| Holding `Shift` | Move |
+| Holding `Ctrl` (`Option` on macOS) | Copy |
+| Holding `Shift` (`⌘` on macOS) | Move |
 
 ## Known limitations
 
-- The context menu is the classic one (Windows 11's "Show more options"); the system offers no way to embed the compact menu.
+- Windows: the context menu is the classic one (Windows 11's "Show more options"); the system offers no way to embed the compact menu.
 - Only left-button dragging is supported.
+- macOS: cutting in mfm and pasting in Finder copies the files and leaves the originals; pasting in mfm moves them.
+- macOS: the context menu has no Finder tags or third-party Finder extensions.
 - No recursive search, and no browsing of FTP or archive contents.
 
 ## License

@@ -2,15 +2,19 @@
 
 [English](README.en.md) ｜ [技術文件](docs/architecture.md)
 
-可以取代檔案總管的桌面程式：窗格任意切割、每個窗格多個頁籤、拖曳就能重新排版，並且保留系統原本的右鍵功能表。
+可以取代檔案總管與 Finder 的桌面程式：窗格任意切割、每個窗格多個頁籤、拖曳就能重新排版，檔案操作與系統互通。
 
 ![mfm 主畫面](docs/images/main.png)
 
-> 目前支援 **Windows**。macOS 版尚未完成。
+> 支援 **Windows** 與 **macOS**。本文的畫面取自 Windows 版。
+>
+> 內文以 `Ctrl` 表示的操作，在 macOS 改按 `⌘`；按鍵不同的另外列出。
 
 ## 安裝
 
 目前沒有預先建置的執行檔，需要自行編譯。
+
+### Windows
 
 1. 安裝 Rust（最新穩定版）與 Visual Studio Build Tools（C++ 工具）：
    ```powershell
@@ -27,15 +31,35 @@
    .\target\release\mfm.exe D:\照片
    ```
 
+### macOS
+
+1. 安裝 Xcode 命令列工具與 Rust：
+   ```bash
+   xcode-select --install
+   brew install rust
+   ```
+2. 下載並建置：
+   ```bash
+   git clone https://github.com/codemee/mfm.git
+   cd mfm
+   cargo build --release
+   ```
+3. 執行。後面可以加上資料夾路徑：
+   ```bash
+   ./target/release/mfm ~/Pictures
+   ```
+
+第一次瀏覽「桌面」「文件」「下載項目」等資料夾時，macOS 會詢問是否允許存取。
+
 ## 工具列
 
-視窗標題列同時是工具列。拖曳空白處移動視窗，雙擊放大或還原。
+在 Windows 上，視窗標題列同時是工具列：拖曳空白處移動視窗，雙擊放大或還原。macOS 使用系統的標題列，工具列在它下方。
 
-| 按鈕 | 功能 | 按鍵 |
-|:-:|---|---|
-| ![資料夾樹](docs/images/icon-tree.png) | 顯示、隱藏側邊欄 | `Ctrl+B` |
-| ![預覽](docs/images/icon-preview.png) | 顯示、隱藏預覽窗格 | `Alt+P` |
-| ![更多](docs/images/icon-more.png) | 介面語言、外觀與配色 | |
+| 按鈕 | 功能 | Windows | macOS |
+|:-:|---|---|---|
+| ![資料夾樹](docs/images/icon-tree.png) | 顯示、隱藏側邊欄 | `Ctrl+B` | `⌘B` |
+| ![預覽](docs/images/icon-preview.png) | 顯示、隱藏預覽窗格 | `Alt+P` | `⇧⌘P` |
+| ![更多](docs/images/icon-more.png) | 介面語言、外觀與配色 | | |
 
 ## 窗格與頁籤
 
@@ -54,12 +78,12 @@
 
 ## 瀏覽資料夾
 
-| 按鈕 | 功能 | 按鍵 |
-|:-:|---|---|
-| ![上一頁](docs/images/icon-back.png) | 上一頁 | `Alt+←`、`Backspace` |
-| ![下一頁](docs/images/icon-forward.png) | 下一頁 | `Alt+→` |
-| ![上一層](docs/images/icon-up.png) | 上一層 | `Alt+↑` |
-| ![重新整理](docs/images/icon-refresh.png) | 重新整理 | `F5` |
+| 按鈕 | 功能 | Windows | macOS |
+|:-:|---|---|---|
+| ![上一頁](docs/images/icon-back.png) | 上一頁 | `Alt+←`、`Backspace` | `⌘[` |
+| ![下一頁](docs/images/icon-forward.png) | 下一頁 | `Alt+→` | `⌘]` |
+| ![上一層](docs/images/icon-up.png) | 上一層 | `Alt+↑` | `⌘↑` |
+| ![重新整理](docs/images/icon-refresh.png) | 重新整理 | `F5` | `⌘R` |
 
 - 點路徑列的任一層可直接跳過去；點路徑列空白處（或 `Ctrl+L`）可以輸入路徑。
 - 雙擊開啟；`Ctrl`＋雙擊或中鍵點資料夾，會開在新頁籤。
@@ -77,11 +101,11 @@
 
 按 ![檢視](docs/images/icon-view.png) 選擇檢視方式與排序。詳細清單也可以直接點欄位標題排序。每個頁籤各自記住。
 
-| 檢視 | 按鍵 |
-|---|---|
-| 詳細清單 | `Ctrl+1` |
-| 中圖示 | `Ctrl+2` |
-| 大圖示 | `Ctrl+3` |
+| 檢視 | Windows | macOS |
+|---|---|---|
+| 詳細清單 | `Ctrl+1` | `⌘1` |
+| 中圖示 | `Ctrl+2` | `⌘2` |
+| 大圖示 | `Ctrl+3` | `⌘3` |
 
 同一個選單裡的「所有快捷鍵」列出全部按鍵。
 
@@ -98,7 +122,7 @@
 
 | 區塊 | 內容 |
 |---|---|
-| 快速存取 | 和檔案總管相同的「快速存取」資料夾 |
+| 快速存取 | 檔案總管的「快速存取」或 Finder 側邊欄的資料夾 |
 | 最愛 | 自己挑的資料夾 |
 | 本機 | 磁碟與資料夾樹 |
 
@@ -137,10 +161,17 @@
 
 不需要安裝 FEditor。檔案格式與 FEditor 相同，按面板上的「語法資料夾」「配色資料夾」開啟位置。
 
+都放在 mfm 的設定資料夾：
+
+| 系統 | 設定資料夾 |
+|---|---|
+| Windows | `%APPDATA%\mfm\config` |
+| macOS | `~/Library/Application Support/mfm` |
+
 | 類型 | 位置 |
 |---|---|
-| 語法 | `%APPDATA%\mfm\config\syntax\*.conf` |
-| 配色 | `%APPDATA%\mfm\config\themes\*.conf` |
+| 語法 | `syntax/*.conf` |
+| 配色 | `themes/*.conf` |
 
 語法檔範例：
 
@@ -166,32 +197,50 @@ syn_keyword = #ffb454
 
 ## 檔案操作
 
+### Windows 的右鍵功能表
+
 在檔案上按右鍵會出現**系統原本的功能表**，包含「傳送到」「開啟檔案」以及壓縮軟體等第三方項目；在空白處按右鍵則是資料夾的功能表（含「新增」）。`Shift`＋右鍵顯示更多項目。
 
-| 功能 | 按鍵 |
+### macOS 的右鍵功能表
+
+Finder 的功能表無法嵌入其他程式，mfm 提供相近的項目。`Control`＋點擊等於右鍵。
+
+| 位置 | 項目 |
 |---|---|
-| 複製／剪下／貼上（與檔案總管互通） | `Ctrl+C`／`Ctrl+X`／`Ctrl+V` |
-| 移到資源回收筒 | `Delete` |
-| 永久刪除 | `Shift+Delete` |
-| 重新命名 | `F2` |
-| 新增資料夾 | `Ctrl+Shift+N` |
-| 顯示隱藏項目 | `Ctrl+H` |
+| 檔案、資料夾 | 打開、打開檔案的應用程式、在 Finder 中顯示、快速查看、取得資訊、重新命名、拷貝、剪下、拷貝路徑、壓縮、分享、服務、移到垃圾桶 |
+| 空白處 | 新增資料夾、貼上、取得資訊、拷貝路徑、在 Finder 或終端機中打開、服務 |
+
+- 按住 `Shift` 開啟功能表，會多出「永久刪除」。
+- 複製、搬移遇到同名檔案時會先詢問，不會直接覆蓋；時間較長的操作會顯示進度，可以取消。
+
+### 按鍵
+
+| 功能 | Windows | macOS |
+|---|---|---|
+| 複製／剪下／貼上（與檔案總管、Finder 互通） | `Ctrl+C`／`Ctrl+X`／`Ctrl+V` | `⌘C`／`⌘X`／`⌘V` |
+| 移到資源回收筒／垃圾桶 | `Delete` | `⌘⌫` |
+| 永久刪除 | `Shift+Delete` | `⌥⌘⌫` |
+| 重新命名 | `F2` | `F2` |
+| 新增資料夾 | `Ctrl+Shift+N` | `⇧⌘N` |
+| 顯示隱藏項目 | `Ctrl+H` | `⇧⌘.` |
 
 ### 拖放
 
-可以拖到另一個窗格、資料夾、頁籤、路徑列、側邊欄，也能和檔案總管等程式互拖。
+可以拖到另一個窗格、資料夾、頁籤、路徑列、側邊欄，也能和檔案總管、Finder 等程式互拖。
 
 | 情況 | 結果 |
 |---|---|
 | 同一個磁碟 | 移動 |
 | 不同磁碟 | 複製 |
-| 按住 `Ctrl` | 複製 |
-| 按住 `Shift` | 移動 |
+| 按住 `Ctrl`（macOS 為 `Option`） | 複製 |
+| 按住 `Shift`（macOS 為 `⌘`） | 移動 |
 
 ## 已知限制
 
-- 右鍵功能表是傳統版（相當於 Windows 11 的「顯示更多選項」），系統沒有提供嵌入精簡版的方法。
+- Windows：右鍵功能表是傳統版（相當於 Windows 11 的「顯示更多選項」），系統沒有提供嵌入精簡版的方法。
 - 只支援用滑鼠左鍵拖放。
+- macOS：在 mfm 剪下、到 Finder 貼上時是複製，原檔會留著；在 mfm 裡貼上才會搬移。
+- macOS：右鍵功能表沒有 Finder 的標籤顏色與第三方 Finder 延伸功能。
 - 沒有遞迴搜尋，也不能瀏覽 FTP 或壓縮檔內容。
 
 ## 授權

@@ -13,6 +13,7 @@
 | Syntax highlighting, color schemes | [`egui-kit`](https://github.com/codemee/egui-kit), shared with FEditor |
 | Settings | `serde` + `ron` |
 | Windows integration | `windows` crate |
+| macOS integration | the `objc2` crates (AppKit, Foundation, Quick Look) |
 
 ## Modules
 
@@ -37,9 +38,11 @@ src/
 └─ platform/
    ├─ windows/      context menu, file operations, clipboard, drag and drop, icons,
    │                Quick access, window behavior for the custom title bar
+   ├─ macos/        the same interface implemented for macOS (see below)
+   ├─ keys.rs       shortcuts and their labels on each platform
    └─ other.rs      placeholders for other platforms
 assets/             application icon and its generator (`uv run assets/make_icon.py`)
-build.rs            embeds the icon in the exe
+build.rs            embeds the icon on Windows and Info.plist on macOS
 ```
 
 Upper layers use only what `platform` exports and never check the OS themselves.
@@ -79,6 +82,13 @@ Nothing changes the layout or does slow work while drawing: interactions are col
 | Dragging files out | Main thread's message loop | `SHDoDragDrop` needs the window thread and must not run inside an egui frame |
 | Thumbnails | 3 workers, newest request first | Visible items appear first while scrolling |
 
+The rows for the menu, file operations and dragging describe Windows. On macOS:
+
+| Work | Where | Why |
+|---|---|---|
+| Menus, dialogs, starting a drag | Main thread, queued outside event handling with `main_loop::on_main` | AppKit is main-thread only and winit's event handler cannot be re-entered |
+| Copy, move, delete, compress | One thread each; questions wait for the main thread through `ask_main` | Many files must not freeze the UI |
+
 ## Windows notes
 
 - **Context menu**: `IContextMenu2/3` messages are forwarded so submenus work; "rename" is intercepted and edited inline.
@@ -87,9 +97,31 @@ Nothing changes the layout or does slow work while drawing: interactions are col
 - **Drag and drop**: winit's handling is disabled in favor of our own `IDropTarget`. Each frame the UI publishes which areas stand for which folders.
 - **Cloud files**: content is not read for files marked "recall on data access".
 
+## macOS notes
+
+| File (`platform/macos/`) | Contents |
+|---|---|
+| `main_loop.rs` | Queues work on the main thread |
+| `transfer.rs`, `fileops.rs` | Core of copy, move and delete, and the layer that runs it in the background and asks questions |
+| `compress.rs` | Zip archives |
+| `dialogs.rs` | Questions, errors and the progress window |
+| `clipboard.rs`, `dragdrop.rs` | Clipboard, drag and drop |
+| `context_menu.rs`, `responder.rs` | Context menu, and the responder-chain object that Services and Quick Look need |
+| `hook.rs` | Event hook for the main window |
+| `icons.rs`, `thumbnail.rs`, `places.rs`, `text.rs` | Icons, thumbnails, drives and sidebar, legacy text encodings |
+
+- **File operations**: files are copied with `copyfile` (a clone on APFS) to a temporary `.mfm-*.partial` file, then renamed with `renamex_np` and `RENAME_EXCL`, which fails instead of overwriting an existing file.
+- **Clipboard**: file URLs, compatible with Finder. "Cut" is mfm's own marker; other programs do not see it and paste a copy.
+- **Keyboard**: egui may emit no event for `⌘V` when the clipboard holds only files, so an `NSEvent` local monitor catches it. It also turns `Control`-click into a right-click.
+- **Services**: `NSWindow` does not pass service queries on to its next responder, so `Responder` sits between winit's view and the window.
+- **Get Info**: calls Finder's own `Finder/Show Info` service, which needs no automation permission.
+- **Drag and drop**: a transparent view on top receives drops; its `hitTest:` returns nil so mouse events pass through. A drag swallows the mouse-up event, so one is sent to egui afterwards. As a source mfm never deletes files; the receiver performs the move.
+- **Same drive**: compares device numbers. If they cannot be read, the drives count as different, which means copy.
+- **System folder names**: the embedded `Info.plist` sets `CFBundleAllowMixedLocalizations`, so names such as Downloads follow the system language.
+
 ## Settings file
 
-`%APPDATA%\mfm\config\layout.ron`, saved every 5 seconds and on exit (temporary file, then rename).
+`%APPDATA%\mfm\config\layout.ron` on Windows, `~/Library/Application Support/mfm/layout.ron` on macOS, saved every 5 seconds and on exit (temporary file, then rename).
 
 RON is used instead of JSON because the layout data contains infinite coordinates, which JSON cannot round-trip.
 
@@ -101,9 +133,16 @@ cargo clippy --all-targets
 cargo run
 ```
 
-Some tests call the real Windows shell (copying and moving files in a temporary folder, building menus and thumbnails).
+Some tests call the real system (copying and moving files in a temporary folder, making thumbnails, and on Windows building menus).
+
+The Windows code can be checked from macOS:
+
+```bash
+rustup target add x86_64-pc-windows-msvc
+cargo clippy --all-targets --target x86_64-pc-windows-msvc
+```
 
 ## Syntax and scheme files
 
-- Location: `%APPDATA%\mfm\config\syntax\` and `themes\`.
-- Order: mfm's folders first, then FEditor's under `%APPDATA%\feditor\`.
+- Location: `syntax` and `themes` in mfm's settings folder.
+- Order: mfm's folders first, then FEditor's (`%APPDATA%\feditor\` on Windows, `~/Library/Application Support/feditor/` on macOS).
