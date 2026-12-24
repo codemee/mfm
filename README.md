@@ -238,6 +238,8 @@ shasum -a 256 mfm-版本-macos-arm64.zip
 | 淺色／深色配色 | 內建配色與自訂配色（深色預設為 EVA） |
 | 沿用 FEditor 的配色 | 有安裝 [FEditor](https://github.com/codemee/feditor) 時，使用它選的配色 |
 
+面板最下方顯示目前的 mfm 版本。
+
 ### 自訂語法與配色
 
 不需要安裝 FEditor。檔案格式與 FEditor 相同，按面板上的「語法資料夾」「配色資料夾」開啟位置。

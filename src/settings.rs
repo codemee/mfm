@@ -108,6 +108,9 @@ impl Prefs {
     }
 }
 
+/// 面板最下方顯示的程式名稱與版本。
+const VERSION: &str = concat!("mfm v", env!("CARGO_PKG_VERSION"));
+
 /// 錯誤清單最高多少，超過就捲動。
 const PROBLEMS_HEIGHT: f32 = 160.0;
 
@@ -260,6 +263,8 @@ fn panel(ui: &mut Ui, prefs: &mut Prefs, problems: &[String]) {
         });
     });
     problem_list(ui, problems);
+    ui.separator();
+    ui.weak(VERSION);
 }
 
 /// 在設定按鈕下方顯示面板。回傳 `false` 表示該關閉了（點到外面）。
@@ -373,6 +378,17 @@ mod tests {
             assert!(after.contains_rect(*rect), "{after:?} {rect:?}");
         }
         assert_eq!(before.width(), after.width(), "長訊息要換行，不能撐寬面板");
+    }
+
+    #[test]
+    fn version_is_shown_at_the_bottom() {
+        for problems in [vec![], vec!["配色檔 a.conf 有誤".to_owned()]] {
+            let (panel, texts) = painted(&problems);
+            let (_, version) = texts.iter().find(|(t, _)| t == VERSION).unwrap();
+            assert!(panel.contains_rect(*version), "{panel:?} {version:?}");
+            let last = texts.iter().map(|(_, r)| r.top()).fold(0.0, f32::max);
+            assert_eq!(version.top(), last, "版本要在最下方");
+        }
     }
 
     #[test]

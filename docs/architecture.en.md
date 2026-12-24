@@ -22,7 +22,7 @@ src/
 ├─ main.rs          startup
 ├─ app.rs           layout, shortcuts, actions, background events
 ├─ chrome.rs        main toolbar that doubles as the title bar
-├─ settings.rs      the "⋯" panel: language, appearance, colors
+├─ settings.rs      the "⋯" panel: language, appearance, colors, version
 ├─ i18n.rs          interface language and English table
 ├─ feditor/         FEditor-related parts: reading its settings, folder precedence
 ├─ tab.rs           one tab: path, history, sorting, filter, selection
