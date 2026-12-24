@@ -271,7 +271,7 @@ syn_keyword = #ffb454
 ```
 
 - With FEditor installed, its custom language files are loaded too; for the same extension mfm's file wins.
-- A file with a format error is skipped entirely, currently without an error message.
+- A file with a format error is skipped entirely; the other files still load. The `⋯` button gets a small dot, and the bottom of the settings panel lists each file name with the reason (such as which line is wrong). Reopen the panel after fixing a file to refresh the list.
 - Restart mfm to apply changes.
 
 ## File operations

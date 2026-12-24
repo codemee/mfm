@@ -289,6 +289,8 @@ pub struct App {
     preview_width: f32,
     menu: ContextMenu,
     prefs: Prefs,
+    /// 無法載入的自訂配色檔與語法檔，列在設定面板。
+    problems: Vec<String>,
     settings_open: bool,
     settings_anchor: egui::Rect,
     saved: String,
@@ -305,6 +307,7 @@ impl App {
             background.clear();
         }
         prefs.apply(&cc.egui_ctx);
+        let problems = prefs.problems();
         platform::init(cc, &cc.egui_ctx);
         let mut dock = config
             .dock
@@ -337,6 +340,7 @@ impl App {
             preview_width: config.preview_width,
             menu: ContextMenu::new(),
             prefs,
+            problems,
             settings_open: false,
             settings_anchor: egui::Rect::NOTHING,
             saved: String::new(),
@@ -765,14 +769,20 @@ impl App {
                             chrome::caption_buttons(ui);
                             chrome::separator(ui);
                         }
-                        let hint = t("設定（語言、外觀、配色）");
-                        let more = chrome::button(ui, chrome::Icon::More, hint, self.settings_open);
+                        let mut hint = t("設定（語言、外觀、配色）").to_owned();
+                        if !self.problems.is_empty() {
+                            hint = format!("{hint}\n{}", t("有自訂的配色檔或語法檔無法載入"));
+                        }
+                        let more =
+                            chrome::button(ui, chrome::Icon::More, &hint, self.settings_open);
+                        if !self.problems.is_empty() {
+                            chrome::badge(ui, more.rect);
+                        }
                         if more.clicked() {
                             self.settings_open = !self.settings_open;
                             if self.settings_open {
                                 // 配色檔可能剛改過
-                                self.prefs.apply(ui.ctx());
-                                self.preview.set_prefs(self.prefs.clone());
+                                self.apply_prefs(ui.ctx());
                             }
                         }
                         self.settings_anchor = more.rect;
@@ -781,17 +791,28 @@ impl App {
             });
     }
 
+    /// 套用設定，並重讀自訂的配色檔與語法檔。
+    fn apply_prefs(&mut self, ctx: &egui::Context) {
+        self.prefs.apply(ctx);
+        self.preview.set_prefs(self.prefs.clone());
+        self.problems = self.prefs.problems();
+    }
+
     /// 設定面板；有變更就立刻套用。
     fn settings_area(&mut self, ctx: &egui::Context) {
         if !self.settings_open {
             return;
         }
+        // 面板開著時切到編輯器修改檔案，回來就更新
+        let focused = |e: &egui::Event| matches!(e, egui::Event::WindowFocused(true));
+        if ctx.input(|i| i.events.iter().any(focused)) {
+            self.apply_prefs(ctx);
+        }
         let mut prefs = self.prefs.clone();
-        self.settings_open = settings::show(ctx, self.settings_anchor, &mut prefs);
+        self.settings_open = settings::show(ctx, self.settings_anchor, &mut prefs, &self.problems);
         if prefs != self.prefs {
-            prefs.apply(ctx);
-            self.preview.set_prefs(prefs.clone());
             self.prefs = prefs;
+            self.apply_prefs(ctx);
             ctx.request_repaint();
         }
     }

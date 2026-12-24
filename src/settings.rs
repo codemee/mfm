@@ -89,6 +89,11 @@ impl Prefs {
         }
     }
 
+    /// 無法載入的自訂配色檔與語法檔（重讀檔案，不要每一幀呼叫）。
+    pub fn problems(&self) -> Vec<String> {
+        feditor::problems(self.colors().shared)
+    }
+
     /// 套用語言、外觀與配色。
     pub fn apply(&self, ctx: &egui::Context) {
         let colors = self.colors();
@@ -101,6 +106,32 @@ impl Prefs {
             Appearance::Dark => ThemePreference::Dark,
         });
     }
+}
+
+/// 錯誤清單最高多少，超過就捲動。
+const PROBLEMS_HEIGHT: f32 = 160.0;
+
+/// 無法載入的自訂檔案與原因；太多時可以捲動。
+fn problem_list(ui: &mut Ui, problems: &[String]) {
+    if problems.is_empty() {
+        return;
+    }
+    ui.add_space(4.0);
+    // 面板的寬度由上面的內容決定，長訊息在這個寬度內換行
+    let width = ui.min_rect().width();
+    egui::ScrollArea::vertical()
+        .id_salt("settings-problems")
+        .max_width(width)
+        .max_height(PROBLEMS_HEIGHT)
+        // 面板只給上一幀的高度，不指定的話清單會被壓矮
+        .min_scrolled_height(PROBLEMS_HEIGHT)
+        .auto_shrink([false, true])
+        .show(ui, |ui| {
+            for problem in problems {
+                let text = egui::RichText::new(problem).color(ui.visuals().error_fg_color);
+                ui.add(egui::Label::new(text).wrap());
+            }
+        });
 }
 
 fn open_folder(folder: Option<PathBuf>) {
@@ -141,7 +172,7 @@ fn grid(ui: &mut Ui, id: &str, rows: impl FnOnce(&mut Ui)) {
         .show(ui, rows);
 }
 
-fn panel(ui: &mut Ui, prefs: &mut Prefs) {
+fn panel(ui: &mut Ui, prefs: &mut Prefs, problems: &[String]) {
     ui.set_min_width(330.0);
     group_title(ui, t("介面"));
     grid(ui, "settings-ui", |ui| {
@@ -228,11 +259,17 @@ fn panel(ui: &mut Ui, prefs: &mut Prefs) {
             }
         });
     });
+    problem_list(ui, problems);
 }
 
 /// 在設定按鈕下方顯示面板。回傳 `false` 表示該關閉了（點到外面）。
 /// 不用 egui 的 Popup：它和下拉選單共用「同時只開一個」的狀態，一打開下拉面板就被關掉。
-pub fn show(ctx: &egui::Context, anchor: egui::Rect, prefs: &mut Prefs) -> bool {
+pub fn show(
+    ctx: &egui::Context,
+    anchor: egui::Rect,
+    prefs: &mut Prefs,
+    problems: &[String],
+) -> bool {
     // 畫面開始時就記下下拉選單是否開著：點選項會讓它在這一幀關閉
     let dropdown_open = egui::Popup::is_any_open(ctx);
     let shown = egui::Area::new(egui::Id::unique("settings-area"))
@@ -241,7 +278,7 @@ pub fn show(ctx: &egui::Context, anchor: egui::Rect, prefs: &mut Prefs) -> bool 
         .fixed_pos(egui::pos2(anchor.right(), anchor.bottom() + 4.0))
         .constrain(true)
         .show(ctx, |ui| {
-            egui::Frame::popup(ui.style()).show(ui, |ui| panel(ui, prefs));
+            egui::Frame::popup(ui.style()).show(ui, |ui| panel(ui, prefs, problems));
         });
     let rect = shown.response.rect;
     let clicked_outside = ctx.input(|i| {
@@ -285,11 +322,57 @@ mod tests {
                 ..Default::default()
             };
             let mut output = ctx.run_ui(input, |ui| {
-                open &= show(ui.ctx(), anchor, &mut prefs);
+                open &= show(ui.ctx(), anchor, &mut prefs, &[]);
             });
             output.textures_delta.clear();
         }
         (prefs, open)
+    }
+
+    /// 畫出面板，回傳它的範圍與完整看得到的文字（含位置）。
+    fn painted(problems: &[String]) -> (Rect, Vec<(String, Rect)>) {
+        let ctx = egui::Context::default();
+        Prefs::default().apply(&ctx);
+        let anchor = Rect::from_min_size(pos2(600.0, 4.0), vec2(34.0, 34.0));
+        let mut texts = Vec::new();
+        for _ in 0..3 {
+            let input = RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(800.0, 600.0))),
+                ..Default::default()
+            };
+            let mut output = ctx.run_ui(input, |ui| {
+                show(ui.ctx(), anchor, &mut Prefs::default(), problems);
+            });
+            output.textures_delta.clear();
+            texts = output
+                .shapes
+                .iter()
+                .filter_map(|s| match &s.shape {
+                    egui::Shape::Text(t) => {
+                        let rect = t.visual_bounding_rect();
+                        // 被捲動區截掉的不算看得到
+                        let visible = s.clip_rect.expand(1.0).contains_rect(rect);
+                        visible.then(|| (t.galley.text().to_owned(), rect))
+                    }
+                    _ => None,
+                })
+                .collect();
+        }
+        let id = egui::Id::unique("settings-area");
+        (ctx.memory(|m| m.area_rect(id)).unwrap(), texts)
+    }
+
+    #[test]
+    fn problems_are_listed_inside_the_panel() {
+        let reason = "很長的原因".repeat(10);
+        let problems = ["a", "b", "c"].map(|n| format!("配色檔 {n}.conf 有誤：{reason}"));
+        let (before, _) = painted(&[]);
+        let (after, texts) = painted(&problems);
+        for problem in &problems {
+            let (_, rect) = texts.iter().find(|(t, _)| t == problem).unwrap();
+            assert!(after.contains_rect(*rect), "{after:?} {rect:?}");
+        }
+        assert_eq!(before.width(), after.width(), "長訊息要換行，不能撐寬面板");
     }
 
     #[test]

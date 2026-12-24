@@ -124,6 +124,76 @@ const ENGLISH: &[(&str, &str)] = &[
     ("沿用 FEditor 的配色", "Use FEditor's schemes"),
     ("配色資料夾", "Themes folder"),
     ("語法資料夾", "Syntax folder"),
+    // 自訂配色檔與語法檔的錯誤
+    (
+        "有自訂的配色檔或語法檔無法載入",
+        "Some custom scheme or syntax files could not be loaded",
+    ),
+    ("{message}（FEditor 的檔案）", "{message} (FEditor's file)"),
+    ("無法讀取配色檔 {label}", "Cannot read scheme file {label}"),
+    ("無法讀取語言檔 {label}", "Cannot read syntax file {label}"),
+    (
+        "配色檔 {label} 有誤，已略過：{e}",
+        "Skipped scheme file {label}: {e}",
+    ),
+    (
+        "語言檔 {label} 有誤，已略過：{e}",
+        "Skipped syntax file {label}: {e}",
+    ),
+    ("缺少 name", "name is missing"),
+    ("缺少 extensions", "extensions is missing"),
+    (
+        "找不到 base 指定的配色「{b}」",
+        "the scheme “{b}” given in base was not found",
+    ),
+    (
+        "第 {} 行：需要「鍵 = 值」",
+        "line {}: expected “key = value”",
+    ),
+    (
+        "第 {} 行：不認得的設定「{}」",
+        "line {}: unknown setting “{}”",
+    ),
+    (
+        "第 {} 行：「{}」不是顏色，要寫成 #RRGGBB",
+        "line {}: “{}” is not a color; write it as #RRGGBB",
+    ),
+    (
+        "第 {} 行：mode 只能是 dark 或 light",
+        "line {}: mode must be dark or light",
+    ),
+    (
+        "第 {} 行：mode 只能是 code、markup、markdown、config",
+        "line {}: mode must be code, markup, markdown or config",
+    ),
+    (
+        "第 {} 行：block_comment 要寫「開頭, 結尾」兩項",
+        "line {}: block_comment needs two items, “start, end”",
+    ),
+    (
+        "第 {} 行：interpolation 要寫「開頭, 結尾」兩項，例如 {}",
+        "line {}: interpolation needs two items, “start, end”, such as {}",
+    ),
+    (
+        "第 {} 行：indent 只能是 none、brace、python",
+        "line {}: indent must be none, brace or python",
+    ),
+    (
+        "第 {} 行：wrap 只能是 align、hang",
+        "line {}: wrap must be align or hang",
+    ),
+    (
+        "{key} 要寫 true 或 false，不是「{value}」",
+        "{key} must be true or false, not “{value}”",
+    ),
+    (
+        "有 interpolation_in 但缺少 interpolation",
+        "interpolation_in is set but interpolation is missing",
+    ),
+    (
+        "interpolation_in 只能是 backtick、double、fstring，不是「{other}」",
+        "interpolation_in must be backtick, double or fstring, not “{other}”",
+    ),
     // 預覽
     ("預覽", "Preview"),
     ("關閉預覽窗格", "Close preview pane"),
@@ -415,10 +485,25 @@ mod tests {
     }
 
     #[test]
+    fn custom_file_errors_have_english() {
+        // 配色 crate 的清單還有編輯畫面用的顏色名稱，mfm 用不到；錯誤訊息都含參數或以「缺少」開頭
+        let schemes = egui_kit_scheme::STRINGS
+            .iter()
+            .filter(|s| s.contains('{') || s.contains("行：") || s.starts_with("缺少"));
+        let missing: Vec<&str> = schemes
+            .chain(egui_kit_syntax::STRINGS)
+            .copied()
+            .filter(|s| lookup(s).is_none())
+            .collect();
+        assert!(missing.is_empty(), "缺英文：{missing:#?}");
+    }
+
+    #[test]
     fn every_interface_string_has_english() {
         let sources = [
             include_str!("app.rs"),
             include_str!("chrome.rs"),
+            include_str!("feditor/mod.rs"),
             include_str!("preview.rs"),
             include_str!("settings.rs"),
             include_str!("sidebar.rs"),

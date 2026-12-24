@@ -74,6 +74,13 @@ pub fn button(ui: &mut Ui, icon: Icon, tip: &str, on: bool) -> Response {
     response.on_hover_text(tip)
 }
 
+/// 在按鈕右上角加一個小圓點，表示裡面有需要注意的事。
+pub fn badge(ui: &Ui, button: Rect) {
+    let center = button.right_top() + vec2(-7.0, 7.0);
+    let color = ui.visuals().error_fg_color;
+    ui.painter().circle_filled(center, 3.0, color);
+}
+
 /// 圖示畫在 16×16 的格子上再縮放。`background` 供需要「挖洞」的圖示使用。
 fn draw(ui: &Ui, icon: Icon, rect: Rect, color: Color32, background: Color32) {
     let painter = ui.painter();
