@@ -155,6 +155,21 @@ rustup target add x86_64-pc-windows-msvc
 cargo clippy --all-targets --target x86_64-pc-windows-msvc
 ```
 
+## 發行
+
+`.github/workflows/release.yml` 建置 Windows（x64）與 macOS（通用）執行檔：
+
+- 推送版本標籤：建置並發布到 GitHub release。標籤必須等於 `v` 加上 `Cargo.toml` 的版本，否則中止。
+- pull request（動到建置相關檔案時）與手動執行：只建置，檔案在該次執行的 artifacts。
+
+```bash
+# 先更新 Cargo.toml 與 Cargo.lock 的版本並合併到 main
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+macOS 版由 `assets/bundle_macos.sh` 包成 `mfm.app`，只有臨時（ad-hoc）簽章，沒有公證；Windows 版沒有簽章。
+
 ## 語法與配色檔
 
 - 位置：mfm 設定資料夾裡的 `syntax`、`themes`。
