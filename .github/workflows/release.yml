@@ -1,0 +1,155 @@
+# 推送版本標籤（例如 v0.1.0）時，建置 Windows 與 macOS 執行檔並發布到 GitHub release。
+# pull request 與手動執行只建置，檔案留在該次執行的 artifacts，不會發布。
+name: Release
+
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+*"]
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - .cargo/**
+      - assets/**
+      - build.rs
+      - Cargo.toml
+      - Cargo.lock
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: 讀取版本並核對標籤
+        id: version
+        run: |
+          version=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[0].version')
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::標籤 $GITHUB_REF_NAME 與 Cargo.toml 的版本 $version 不符"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  windows:
+    needs: version
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    env:
+      NAME: mfm-${{ needs.version.outputs.version }}-windows-x64
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: 安裝 Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - name: 建置
+        run: cargo build --release --locked --target x86_64-pc-windows-msvc
+      - name: 確認不需要 VC++ 執行階段
+        shell: pwsh
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
+          $dumpbin = Get-ChildItem "$vs\VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe" | Select-Object -Last 1
+          $deps = & $dumpbin.FullName /nologo /dependents target\x86_64-pc-windows-msvc\release\mfm.exe
+          if ($LASTEXITCODE -ne 0) { throw "dumpbin 執行失敗" }
+          $deps
+          if ($deps -match 'vcruntime|msvcp') { throw "執行檔依賴 VC++ 執行階段" }
+      - name: 打包
+        run: |
+          mkdir -p "dist/$NAME"
+          cp target/x86_64-pc-windows-msvc/release/mfm.exe LICENSE "dist/$NAME/"
+          cd dist
+          7z a "$NAME.zip" "$NAME"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows
+          path: dist/*.zip
+          if-no-files-found: error
+
+  macos:
+    needs: version
+    runs-on: macos-latest
+    env:
+      NAME: mfm-${{ needs.version.outputs.version }}-macos-universal
+      VERSION: ${{ needs.version.outputs.version }}
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: 安裝 Rust
+        run: |
+          rustup toolchain install stable --profile minimal --target aarch64-apple-darwin,x86_64-apple-darwin
+          rustup default stable
+      - name: 建置（Apple 晶片與 Intel）
+        run: cargo build --release --locked --target aarch64-apple-darwin --target x86_64-apple-darwin
+      - name: 合併並包成 mfm.app
+        run: |
+          mkdir -p "dist/$NAME"
+          lipo -create -output target/mfm \
+            target/aarch64-apple-darwin/release/mfm target/x86_64-apple-darwin/release/mfm
+          lipo target/mfm -verify_arch arm64 x86_64
+          assets/bundle_macos.sh target/mfm "$VERSION" "dist/$NAME"
+          cp LICENSE "dist/$NAME/"
+          cd dist
+          ditto -c -k --keepParent "$NAME" "$NAME.zip"
+      - name: 確認解壓縮後的 app 簽章完整且能啟動
+        run: |
+          check=$(mktemp -d)
+          ditto -x -k "dist/$NAME.zip" "$check"
+          app="$check/$NAME/mfm.app"
+          codesign --verify --strict "$app"
+          "$app/Contents/MacOS/mfm" &
+          pid=$!
+          sleep 10
+          kill -0 "$pid" || { echo "::error::mfm 啟動後隨即結束"; exit 1; }
+          kill "$pid"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: macos
+          path: dist/*.zip
+          if-no-files-found: error
+
+  release:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: [version, windows, macos]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - name: 計算雜湊值
+        run: |
+          cd dist
+          sha256sum *.zip | tee SHA256SUMS.txt
+      - name: 建立 release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          flags=()
+          # 帶有 - 的版本（例如 0.2.0-beta.1）標成預先發行
+          if [[ "$VERSION" == *-* ]]; then flags+=(--prerelease); fi
+          gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes \
+            --title "mfm $VERSION" "${flags[@]}" dist/*.zip dist/SHA256SUMS.txt

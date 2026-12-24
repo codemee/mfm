@@ -154,6 +154,21 @@ rustup target add x86_64-pc-windows-msvc
 cargo clippy --all-targets --target x86_64-pc-windows-msvc
 ```
 
+## Releasing
+
+`.github/workflows/release.yml` builds the Windows (x64) and macOS (universal) binaries:
+
+- Pushing a version tag builds them and publishes a GitHub release. The tag must be `v` plus the version in `Cargo.toml`, or the run stops.
+- Pull requests (when they touch build-related files) and manual runs only build; the files are in that run's artifacts.
+
+```bash
+# First update the version in Cargo.toml and Cargo.lock and merge to main
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+`assets/bundle_macos.sh` packs the macOS build into `mfm.app` with an ad-hoc signature only and no notarization; the Windows build is unsigned.
+
 ## Syntax and scheme files
 
 - Location: `syntax` and `themes` in mfm's settings folder.

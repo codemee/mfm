@@ -12,9 +12,45 @@
 
 ## 安裝
 
-目前沒有預先建置的執行檔，需要自行編譯。
+### 下載執行檔
 
-### Windows
+到 [Releases](https://github.com/codemee/mfm/releases) 下載最新版的 zip：
+
+| 系統 | 檔案 |
+|---|---|
+| Windows（x64） | `mfm-版本-windows-x64.zip` |
+| macOS（Apple 晶片與 Intel 通用） | `mfm-版本-macos-universal.zip` |
+
+執行檔**沒有**開發者簽章，系統無法確認發行者，第一次開啟時會被擋下。確定檔案是從上面的頁面下載的，再依下列步驟放行。
+
+**Windows**
+
+1. 解壓縮，執行裡面的 `mfm.exe`。
+2. 出現「Windows 已保護您的電腦」時，按「其他資訊」，再按「仍要執行」。
+
+開啟了「智慧型應用程式控制」的 Windows 11，或由公司管理的電腦，可能沒有「仍要執行」可選，這時請[自行編譯](#自行編譯)。
+
+**macOS**
+
+1. 解壓縮，把 `mfm.app` 拖到「應用程式」資料夾。
+2. 打開 `mfm.app`，看到 Apple 無法驗證的警告時按「完成」，不要丟到垃圾桶。
+3. 到「系統設定 → 隱私權與安全性」，往下捲動，按「強制打開」，再按「打開」。
+
+每次更新版本都可能要重做一次。
+
+要核對下載的檔案，把下列指令的結果與同一頁的 `SHA256SUMS.txt` 比對：
+
+```powershell
+Get-FileHash .\mfm-版本-windows-x64.zip
+```
+
+```bash
+shasum -a 256 mfm-版本-macos-universal.zip
+```
+
+### 自行編譯
+
+#### Windows
 
 1. 安裝 Rust（最新穩定版）與 Visual Studio Build Tools（C++ 工具）：
    ```powershell
@@ -31,7 +67,7 @@
    .\target\release\mfm.exe D:\照片
    ```
 
-### macOS
+#### macOS
 
 1. 安裝 Xcode 命令列工具與 Rust：
    ```bash

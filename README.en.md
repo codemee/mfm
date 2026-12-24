@@ -12,9 +12,45 @@ A desktop replacement for File Explorer and Finder: split panes any way you like
 
 ## Installation
 
-There are no prebuilt binaries yet, so you need to build it.
+### Download
 
-### Windows
+Get the latest zip from [Releases](https://github.com/codemee/mfm/releases):
+
+| System | File |
+|---|---|
+| Windows (x64) | `mfm-VERSION-windows-x64.zip` |
+| macOS (universal: Apple silicon and Intel) | `mfm-VERSION-macos-universal.zip` |
+
+The binaries are **not** signed by a registered developer, so the system cannot confirm who published them and blocks the first launch. Make sure the file came from the page above, then allow it as follows.
+
+**Windows**
+
+1. Extract the zip and run `mfm.exe`.
+2. When "Windows protected your PC" appears, click "More info", then "Run anyway".
+
+"Run anyway" may be unavailable on Windows 11 with Smart App Control turned on, or on a computer managed by your organization. In that case, [build from source](#build-from-source).
+
+**macOS**
+
+1. Extract the zip and drag `mfm.app` to the Applications folder.
+2. Open `mfm.app`. When macOS warns that Apple could not verify it, click "Done", not "Move to Trash".
+3. Go to System Settings → Privacy & Security, scroll down, click "Open Anyway", then "Open".
+
+You may have to repeat this after each update.
+
+To check a download, compare the output of these commands with `SHA256SUMS.txt` on the same page:
+
+```powershell
+Get-FileHash .\mfm-VERSION-windows-x64.zip
+```
+
+```bash
+shasum -a 256 mfm-VERSION-macos-universal.zip
+```
+
+### Build from source
+
+#### Windows
 
 1. Install Rust (latest stable) and the Visual Studio Build Tools (C++):
    ```powershell
@@ -31,7 +67,7 @@ There are no prebuilt binaries yet, so you need to build it.
    .\target\release\mfm.exe D:\Photos
    ```
 
-### macOS
+#### macOS
 
 1. Install the Xcode command line tools and Rust:
    ```bash
