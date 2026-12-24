@@ -220,7 +220,10 @@ fn dividers(ui: &mut Ui, tab: &Tab, visible: &[usize], columns: &mut Columns, ar
             response.hovered(),
             response.is_pointer_button_down_on() || response.dragged(),
         );
-        let stroke = ui.resize_line_stroke(response.id, state, ui.visuals().table_resize_stroke());
+        // 平常只淡淡提示位置，滑鼠移上去才明顯
+        let mut idle = ui.visuals().table_resize_stroke();
+        idle.color = idle.color.gamma_multiply(0.35);
+        let stroke = ui.resize_line_stroke(response.id, state, idle);
         ui.painter().vline(x, y, stroke);
     }
     columns.drag = dragging;
