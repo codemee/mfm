@@ -238,6 +238,8 @@ Items that normally have only an icon, such as folders, archives and programs, s
 | Light / dark scheme | Built-in and custom schemes (dark defaults to EVA) |
 | Use FEditor's schemes | With [FEditor](https://github.com/codemee/feditor) installed, use the schemes chosen there |
 
+The bottom of the panel shows the current mfm version.
+
 ### Custom syntax and color schemes
 
 FEditor is not required. The file formats are the same as FEditor's; "Syntax folder" and "Themes folder" in the panel open the locations.

@@ -921,13 +921,15 @@ impl App {
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        // 啟動時介面縮放一律是 1，保存的大小要換算回未縮放的點
+        let zoom = ctx.zoom_factor();
         ctx.input(|i| {
             let viewport = i.viewport();
             if viewport.maximized != Some(true)
                 && viewport.minimized != Some(true)
                 && let Some(rect) = viewport.inner_rect
             {
-                self.window_size = [rect.width(), rect.height()];
+                self.window_size = [rect.width() * zoom, rect.height() * zoom];
             }
         });
         self.thumbs.begin_frame(&ctx);

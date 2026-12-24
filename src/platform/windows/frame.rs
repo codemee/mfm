@@ -20,12 +20,13 @@ use windows_sys::Win32::Graphics::Gdi::{
 };
 use windows_sys::Win32::UI::HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CallWindowProcW, DefWindowProcW, GWLP_WNDPROC, GetCursorPos, GetWindowRect, HTBOTTOM,
-    HTBOTTOMLEFT, HTBOTTOMRIGHT, HTCLIENT, HTLEFT, HTMAXBUTTON, HTRIGHT, HTTOP, HTTOPLEFT,
-    HTTOPRIGHT, IsZoomed, MINMAXINFO, NCCALCSIZE_PARAMS, PostMessageW, SC_MAXIMIZE, SC_RESTORE,
-    SM_CXPADDEDBORDER, SM_CYSIZEFRAME, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-    SWP_NOZORDER, SetWindowLongPtrW, SetWindowPos, WM_GETMINMAXINFO, WM_MOUSEMOVE, WM_NCCALCSIZE,
-    WM_NCHITTEST, WM_NCLBUTTONDOWN, WM_NCLBUTTONUP, WM_NCMOUSELEAVE, WM_NCMOUSEMOVE, WM_SYSCOMMAND,
+    CallWindowProcW, DefWindowProcW, GWLP_WNDPROC, GetClientRect, GetCursorPos, GetWindowRect,
+    HTBOTTOM, HTBOTTOMLEFT, HTBOTTOMRIGHT, HTCLIENT, HTLEFT, HTMAXBUTTON, HTRIGHT, HTTOP,
+    HTTOPLEFT, HTTOPRIGHT, IsZoomed, MINMAXINFO, NCCALCSIZE_PARAMS, PostMessageW, SC_MAXIMIZE,
+    SC_RESTORE, SM_CXPADDEDBORDER, SM_CYSIZEFRAME, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
+    SWP_NOSIZE, SWP_NOZORDER, SetWindowLongPtrW, SetWindowPos, WM_GETMINMAXINFO, WM_MOUSEMOVE,
+    WM_NCCALCSIZE, WM_NCHITTEST, WM_NCLBUTTONDOWN, WM_NCLBUTTONUP, WM_NCMOUSELEAVE, WM_NCMOUSEMOVE,
+    WM_SYSCOMMAND,
 };
 
 /// 縮放區的寬度（96 DPI 的像素，實際用的會依螢幕縮放放大）。
@@ -51,6 +52,7 @@ pub fn install(hwnd: isize, ctx: egui::Context) {
         return;
     }
     let _ = CONTEXT.set(ctx);
+    let wanted = client_size(hwnd as HWND);
     HWND_STORED.store(hwnd, Ordering::Relaxed);
     // SAFETY: hwnd 是 eframe 剛建好、屬於這個行程的視窗；新的視窗程序簽章和系統要求的一致
     let previous =
@@ -62,6 +64,50 @@ pub fn install(hwnd: isize, ctx: egui::Context) {
         unsafe {
             SetWindowPos(hwnd as HWND, std::ptr::null_mut(), 0, 0, 0, 0, flags);
         }
+        if let Some(wanted) = wanted {
+            restore_client_size(hwnd as HWND, wanted);
+        }
+    }
+}
+
+/// 客戶區的寬與高（實體像素）。
+fn client_size(hwnd: HWND) -> Option<(i32, i32)> {
+    let mut rect = RECT {
+        left: 0,
+        top: 0,
+        right: 0,
+        bottom: 0,
+    };
+    // SAFETY: hwnd 是有效的視窗；rect 是有效的輸出位置
+    (unsafe { GetClientRect(hwnd, &mut rect) } != 0).then_some((rect.right, rect.bottom))
+}
+
+/// winit 建立無框視窗時，整個視窗都是客戶區；掛上視窗程序後，原生邊框改從客戶區裡扣。
+/// 把視窗放大回原本要求的客戶區大小，否則每次保存、還原視窗大小都會少掉一圈邊框。
+fn restore_client_size(hwnd: HWND, wanted: (i32, i32)) {
+    let mut window = RECT {
+        left: 0,
+        top: 0,
+        right: 0,
+        bottom: 0,
+    };
+    // SAFETY: hwnd 是有效的視窗；window 是有效的輸出位置
+    if unsafe { IsZoomed(hwnd) != 0 || GetWindowRect(hwnd, &mut window) == 0 } {
+        return;
+    }
+    let Some(now) = client_size(hwnd) else { return };
+    let (dx, dy) = (wanted.0 - now.0, wanted.1 - now.1);
+    if (dx, dy) == (0, 0) {
+        return;
+    }
+    let (width, height) = (
+        window.right - window.left + dx,
+        window.bottom - window.top + dy,
+    );
+    let flags = SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOZORDER;
+    // SAFETY: hwnd 屬於這個執行緒；只改變大小，不移動或啟用視窗。
+    unsafe {
+        SetWindowPos(hwnd, std::ptr::null_mut(), 0, 0, width, height, flags);
     }
 }
 
