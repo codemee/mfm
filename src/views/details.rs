@@ -20,10 +20,45 @@ use crate::i18n::{fill, t};
 use crate::tab::Tab;
 
 const ROW_HEIGHT: f32 = 24.0;
-/// 名稱欄的最小寬度。
+/// 名稱欄自動填滿窗格時的最小寬度。
 const NAME_WIDTH: f32 = 160.0;
-/// 修改日期、類型、大小三欄的初始寬度。
-const COLUMN_WIDTHS: [f32; 3] = [130.0, 90.0, 80.0];
+/// 拖曳分隔線時各欄的最小寬度。
+const MIN_WIDTHS: [f32; 4] = [80.0, 60.0, 50.0, 50.0];
+const HEADERS: [(&str, SortKey); 4] = [
+    ("名稱", SortKey::Name),
+    ("修改日期", SortKey::Modified),
+    ("類型", SortKey::Kind),
+    ("大小", SortKey::Size),
+];
+
+/// 各欄寬度。`egui_extras` 內建的拖曳每一幀都拿分隔線目前的位置修正欄寬，名稱欄
+/// 又會自動補滿剩餘空間，分隔線因此留在原地、欄寬一路縮到底，所以改由這裡處理。
+#[derive(Clone, Copy)]
+struct Columns {
+    widths: [f32; 4],
+    /// 調整過任何一欄後，名稱欄就不再隨窗格寬度伸縮。
+    adjusted: bool,
+    /// 拖曳中的分隔線。
+    drag: Option<Drag>,
+}
+
+#[derive(Clone, Copy)]
+struct Drag {
+    /// 開始拖曳時該欄的寬度；一律從這裡加上滑鼠的總位移，誤差不會累積。
+    width: f32,
+    /// 開始拖曳時整張表的寬度。拖曳中不縮小，捲動位置才不會跟著跑掉。
+    table: f32,
+}
+
+impl Default for Columns {
+    fn default() -> Self {
+        Self {
+            widths: [NAME_WIDTH, 130.0, 90.0, 80.0],
+            adjusted: false,
+            drag: None,
+        }
+    }
+}
 
 pub fn format_time(time: Option<SystemTime>) -> String {
     time.map(|t| {
@@ -103,15 +138,17 @@ pub fn show(
     actions: &mut Vec<Action>,
     zones: &mut Vec<Zone>,
 ) {
-    // 欄寬可以拖曳調整，用上一幀量到的值算出整張表需要多寬
-    let widths_id = egui::Id::unique(("details-columns", tab.id));
-    let fixed: f32 = ui
-        .data(|d| d.get_temp(widths_id))
-        .unwrap_or_else(|| COLUMN_WIDTHS.iter().sum());
-    let needed = NAME_WIDTH
-        + fixed
-        + 3.0 * ui.spacing().item_spacing.x
+    let columns_id = egui::Id::unique(("details-columns", tab.id));
+    let mut columns: Columns = ui.data(|d| d.get_temp(columns_id)).unwrap_or_default();
+    // 欄寬以外的部分：儲存格左右的留白與垂直捲軸
+    let extra = ui.visuals().table.cell_margin.sum().x * columns.widths.len() as f32
         + ui.spacing().scroll.allocated_width();
+    if !columns.adjusted {
+        let others: f32 = columns.widths[1..].iter().sum();
+        columns.widths[0] = (ui.available_width() - extra - others).max(NAME_WIDTH);
+    }
+    let needed = columns.widths.iter().sum::<f32>() + extra;
+    let needed = columns.drag.map_or(needed, |d| needed.max(d.table));
     // 兩個方向用同一種細捲軸；滑鼠沒移上去時也淡淡顯示，才知道還有內容可以捲
     let previous_style = ui.spacing().scroll;
     ui.spacing_mut().scroll.dormant_handle_opacity = 0.4;
@@ -127,22 +164,108 @@ pub fn show(
         })
         .show(ui, |ui| {
             ui.set_width(needed.max(ui.available_width()));
-            let measured = table(ui, tab, show_hidden, cut, icons, actions, zones);
-            ui.data_mut(|d| d.insert_temp(widths_id, measured));
+            table(
+                ui,
+                tab,
+                &mut columns,
+                show_hidden,
+                cut,
+                icons,
+                actions,
+                zones,
+            );
         });
     ui.spacing_mut().scroll = previous_style;
+    ui.data_mut(|d| d.insert_temp(columns_id, columns));
 }
 
-/// 回傳名稱以外三欄目前的總寬度。
+/// 畫出各欄右側的分隔線並處理拖曳；雙擊時配合內容調整寬度。`area` 是整張表的範圍。
+fn dividers(ui: &mut Ui, tab: &Tab, visible: &[usize], columns: &mut Columns, area: egui::Rect) {
+    let y = area.y_range();
+    // 儲存格 `Response` 的位置慢一幀，直接從欄寬推算，線才會和內容對齊
+    let margin = ui.visuals().table.cell_margin.sum().x;
+    let mut x = area.left();
+    let rights = columns.widths.map(|width| {
+        x += width + margin;
+        x
+    });
+    let table = ui.min_rect().width();
+    let mut dragging = None;
+    for (i, x) in rights.into_iter().enumerate() {
+        let grab = ui.style().interaction.resize_grab_radius_side;
+        // 最後一條的右邊是捲軸，不要蓋到
+        let after = if i + 1 == rights.len() { 0.0 } else { grab };
+        let response = ui
+            .interact(
+                egui::Rect::from_x_y_ranges(x - grab..=x + after, y),
+                egui::Id::unique(("details-divider", tab.id, i)),
+                Sense::click_and_drag(),
+            )
+            .on_hover_and_drag_cursor(egui::CursorIcon::ResizeColumn);
+        if response.double_clicked() {
+            columns.widths[i] = content_width(ui, tab, visible, i).max(MIN_WIDTHS[i]);
+            columns.adjusted = true;
+            ui.ctx().request_repaint();
+        } else if let Some(delta) = response.total_drag_delta() {
+            let drag = columns.drag.unwrap_or(Drag {
+                width: columns.widths[i],
+                table,
+            });
+            columns.widths[i] = (drag.width + delta.x).max(MIN_WIDTHS[i]);
+            columns.adjusted = true;
+            dragging = Some(drag);
+            ui.ctx().request_repaint();
+        }
+        let state = egui::HighlightState::new(
+            response.hovered(),
+            response.is_pointer_button_down_on() || response.dragged(),
+        );
+        let stroke = ui.resize_line_stroke(response.id, state, ui.visuals().table_resize_stroke());
+        ui.painter().vline(x, y, stroke);
+    }
+    columns.drag = dragging;
+}
+
+/// 第 `column` 欄完整顯示表頭與所有項目需要的寬度。
+fn content_width(ui: &Ui, tab: &Tab, visible: &[usize], column: usize) -> f32 {
+    let measure = |text: String, style: egui::TextStyle| {
+        let font = style.resolve(ui.style());
+        ui.painter()
+            .layout_no_wrap(text, font, egui::Color32::PLACEHOLDER)
+            .size()
+            .x
+    };
+    // 預留排序箭頭的位置，排序方式改變時表頭也放得下
+    let header = measure(
+        format!("{} ↓", t(HEADERS[column].0)),
+        egui::TextStyle::Button,
+    ) + 2.0 * ui.spacing().button_padding.x;
+    let cells = visible.iter().map(|&index| {
+        let entry = &tab.entries[index];
+        let (text, padding) = match column {
+            0 => (entry.name.clone(), 16.0 + ui.spacing().item_spacing.x),
+            1 => (format_time(entry.modified), 0.0),
+            2 => (kind(entry), 0.0),
+            _ if entry.is_dir => (String::new(), 0.0),
+            _ => (format_size(entry.size), 6.0),
+        };
+        measure(text, egui::TextStyle::Body) + padding
+    });
+    // 多留一點，避免四捨五入後剛好放不下
+    cells.fold(header, f32::max).ceil() + 1.0
+}
+
+#[allow(clippy::too_many_arguments)]
 fn table(
     ui: &mut Ui,
     tab: &mut Tab,
+    columns: &mut Columns,
     show_hidden: bool,
     cut: &HashSet<PathBuf>,
     icons: &mut Icons,
     actions: &mut Vec<Action>,
     zones: &mut Vec<Zone>,
-) -> f32 {
+) {
     let visible = tab.visible(show_hidden);
     let modifiers = ui.input(|i| i.modifiers);
 
@@ -178,26 +301,10 @@ fn table(
         .auto_shrink(false)
         // 預設最少 200 點高，矮窗格會把狀態列擠出畫面
         .min_scrolled_height(0.0)
-        .cell_layout(Layout::left_to_right(Align::Center))
-        .column(Column::remainder().at_least(NAME_WIDTH).clip(true))
-        .column(
-            Column::initial(COLUMN_WIDTHS[0])
-                .at_least(60.0)
-                .resizable(true)
-                .clip(true),
-        )
-        .column(
-            Column::initial(COLUMN_WIDTHS[1])
-                .at_least(50.0)
-                .resizable(true)
-                .clip(true),
-        )
-        .column(
-            Column::initial(COLUMN_WIDTHS[2])
-                .at_least(50.0)
-                .resizable(true)
-                .clip(true),
-        );
+        .cell_layout(Layout::left_to_right(Align::Center));
+    for width in columns.widths {
+        table = table.column(Column::exact(width));
+    }
     if let Some(row) = cursor_row {
         table = table.scroll_to_row(row, None);
     }
@@ -205,16 +312,10 @@ fn table(
         tab.scroll_to_cursor = false;
     }
 
-    let mut fixed = 0.0;
     table
         .header(ROW_HEIGHT, |mut header| {
-            for (title, key) in [
-                ("名稱", SortKey::Name),
-                ("修改日期", SortKey::Modified),
-                ("類型", SortKey::Kind),
-                ("大小", SortKey::Size),
-            ] {
-                let (rect, _) = header.col(|ui| {
+            for (title, key) in HEADERS {
+                header.col(|ui| {
                     let arrow = match (tab.sort_key == key, tab.ascending) {
                         (false, _) => "",
                         (true, true) => " ↑",
@@ -225,9 +326,6 @@ fn table(
                         clicked_header = Some(key);
                     }
                 });
-                if key != SortKey::Name {
-                    fixed += rect.width();
-                }
             }
         })
         .body(|mut body| {
@@ -290,6 +388,7 @@ fn table(
             });
         });
 
+    dividers(ui, tab, &visible, columns, area);
     if let Some(key) = clicked_header {
         tab.set_sort(key);
     }
@@ -305,7 +404,6 @@ fn table(
         let end = (frame.bottom() / pitch).ceil().clamp(0.0, rows) as usize;
         marquee::apply(ui, tab, frame, top, clip, &visible[first..end.max(first)]);
     }
-    fixed
 }
 
 #[cfg(test)]

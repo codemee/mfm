@@ -137,6 +137,8 @@ The title bar doubles as the toolbar. Drag an empty spot to move the window; dou
 
 Press ![view](docs/images/icon-view.png) to choose the view and sort order. In the details list you can also click a column header. Each tab remembers its own.
 
+Drag the dividers in the details list to resize columns; double-click a divider to fit the column on its left to its contents.
+
 | View | Windows | macOS |
 |---|---|---|
 | Details | `Ctrl+1` | `⌘1` |

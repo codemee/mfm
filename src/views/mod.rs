@@ -267,6 +267,66 @@ mod tests {
         assert_eq!(h.selected(), ["f0.txt"]);
     }
 
+    /// 詳細清單各條分隔線的水平位置。
+    fn dividers(h: &Harness) -> [f32; 4] {
+        std::array::from_fn(|i| {
+            let id = egui::Id::unique(("details-divider", h.tab.id, i));
+            let rect = h.ctx.read_response(id).unwrap().rect;
+            // 最後一條只往左擴張
+            if i == 3 {
+                rect.right()
+            } else {
+                rect.center().x
+            }
+        })
+    }
+
+    #[test]
+    fn details_dividers_follow_pointer() {
+        for i in 0..4 {
+            let mut h = Harness::new(View::Details);
+            let before = dividers(&h);
+            // 按的位置偏離線 2 點，拖曳後仍保持同樣的偏移
+            let from = pos2(before[i] - 2.0, row_y(1));
+            h.button(from, true);
+            for step in 1..=6 {
+                let moved = -5.0 * step as f32;
+                h.frame(vec![Event::PointerMoved(from + vec2(moved, 0.0))]);
+                // 滑鼠停住時欄寬不能繼續變
+                for _ in 0..5 {
+                    h.frame(Vec::new());
+                }
+                // 超過拖曳門檻後才開始移動
+                if step >= 3 {
+                    let now = dividers(&h);
+                    for (j, (now, before)) in now.into_iter().zip(before).enumerate() {
+                        let expected = if j < i { before } else { before + moved };
+                        assert!((now - expected).abs() <= 1.0, "{i} {j} {now} {expected}");
+                    }
+                }
+            }
+            h.button(from + vec2(-30.0, 0.0), false);
+            assert!(h.selected().is_empty());
+        }
+    }
+
+    #[test]
+    fn details_divider_double_click_fits_content() {
+        let mut h = Harness::new(View::Details);
+        let before = dividers(&h);
+        let pos = pos2(before[0], row_y(1));
+        for _ in 0..2 {
+            h.button(pos, true);
+            h.button(pos, false);
+        }
+        // `read_response` 讀到的是前一幀的位置，多跑一幀
+        h.frame(Vec::new());
+        h.frame(Vec::new());
+        let after = dividers(&h);
+        assert!(after[0] < before[0] - 50.0, "{after:?} {before:?}");
+        assert!((after[1] - after[0] - (before[1] - before[0])).abs() <= 1.0);
+    }
+
     #[test]
     fn grid_marquee() {
         let mut h = Harness::new(View::Grid);

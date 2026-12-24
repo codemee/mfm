@@ -26,6 +26,7 @@ const AUTOSAVE_INTERVAL: Duration = Duration::from_secs(5);
 const STATUS_HEIGHT: f32 = 20.0;
 /// 窗格之間與視窗內緣的間距。
 const GAP: f32 = 6.0;
+const MARGIN: egui::Margin = egui::Margin::same(GAP as i8);
 
 fn home_dir() -> PathBuf {
     directories::UserDirs::new()
@@ -57,6 +58,18 @@ struct Viewer<'a> {
     layout: Vec<LayoutCommand>,
     /// 頁籤關閉按鈕的位置，以及滑鼠是否停在上面。
     crosses: Vec<(egui::Rect, bool)>,
+}
+
+/// 側邊欄與預覽窗格的圓角外框，線條與圓角和檔案窗格一致。
+/// 靠檔案窗格的那一側不留白，間距由中央區域提供。
+fn side_frame(ui: &Ui, outer: egui::Margin) -> egui::Frame {
+    let visuals = ui.visuals();
+    egui::Frame::new()
+        .fill(visuals.faint_bg_color)
+        .stroke(visuals.widgets.noninteractive.bg_stroke)
+        .corner_radius(5)
+        .inner_margin(6)
+        .outer_margin(outer)
 }
 
 /// 頁籤右側的關閉按鈕。
@@ -818,11 +831,10 @@ impl App {
     }
 
     fn sidebar_panel(&mut self, ui: &mut Ui, actions: &mut Vec<Action>, zones: &mut Vec<Zone>) {
-        let fill = ui.visuals().faint_bg_color;
-        let frame = egui::Frame::new().fill(fill).inner_margin(6);
         if !self.show_sidebar {
             return;
         }
+        let frame = side_frame(ui, egui::Margin { right: 0, ..MARGIN });
         let current = self.active_tab().map(|t| t.path.clone());
         let panel = egui::Panel::left("sidebar")
             .default_size(self.sidebar_width)
@@ -844,11 +856,10 @@ impl App {
     }
 
     fn preview_panel(&mut self, ui: &mut Ui) {
-        let fill = ui.visuals().faint_bg_color;
-        let frame = egui::Frame::new().fill(fill).inner_margin(6);
         if !self.show_preview {
             return;
         }
+        let frame = side_frame(ui, egui::Margin { left: 0, ..MARGIN });
         let tab = self.focused_leaf().and_then(|p| {
             let leaf = self.dock.leaf(p).ok()?;
             leaf.tabs.get(leaf.active.0)
@@ -934,6 +945,12 @@ impl eframe::App for App {
         let mut actions = Vec::new();
         let mut sidebar_zones = Vec::new();
         self.toolbar(ui);
+        // 根 `Ui` 沒有底色，側邊欄與預覽窗格外框周圍的留白也要鋪滿主題背景
+        ui.painter().rect_filled(
+            ui.available_rect_before_wrap(),
+            egui::CornerRadius::ZERO,
+            ui.visuals().panel_fill,
+        );
         self.sidebar_panel(ui, &mut actions, &mut sidebar_zones);
         self.preview_panel(ui);
         let mut viewer = Viewer {
@@ -986,7 +1003,6 @@ impl eframe::App for App {
         };
         // 版面切換與讀檔會產生新的 `DockState`，內建文字每次都要設定
         self.dock.translations.accessibility.add_button = tip(t("新增頁籤"), Shortcut::NewTab);
-        // 根 `Ui` 沒有底色，用 CentralPanel 鋪滿主題背景
         egui::CentralPanel::default()
             .frame(
                 egui::Frame::new()
@@ -1004,6 +1020,10 @@ impl eframe::App for App {
                     .show_inside(ui, &mut viewer);
                 for &(rect, hovered) in &viewer.crosses {
                     paint_cross(ui, rect, hovered);
+                    // 頁籤本身是可拖曳的手形，按鈕上改成可以點的游標
+                    if hovered && ctx.dragged_id().is_none() {
+                        ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+                    }
                 }
                 // 有多個窗格時框出作用中的那一個
                 if self.dock.iter_leaves().nth(1).is_some()
