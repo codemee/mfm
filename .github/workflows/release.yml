@@ -85,7 +85,9 @@ jobs:
 
   macos:
     needs: version
-    runs-on: macos-latest
+    # Apple 晶片的機器（macos-latest）常因數量不足而排不到，工作會被取消；
+    # Intel 機器一樣能建置兩種架構。
+    runs-on: macos-26-intel
     env:
       NAME: mfm-${{ needs.version.outputs.version }}-macos-universal
       VERSION: ${{ needs.version.outputs.version }}
