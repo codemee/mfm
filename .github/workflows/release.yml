@@ -86,10 +86,10 @@ jobs:
   macos:
     needs: version
     # Apple 晶片的機器（macos-latest）常因數量不足而排不到，工作會被取消；
-    # Intel 機器一樣能建置兩種架構。
+    # Intel 機器一樣能建置 Apple 晶片的版本，只是不能在上面試著啟動。
     runs-on: macos-26-intel
     env:
-      NAME: mfm-${{ needs.version.outputs.version }}-macos-universal
+      NAME: mfm-${{ needs.version.outputs.version }}-macos-arm64
       VERSION: ${{ needs.version.outputs.version }}
       MACOSX_DEPLOYMENT_TARGET: "11.0"
     steps:
@@ -98,31 +98,22 @@ jobs:
           persist-credentials: false
       - name: 安裝 Rust
         run: |
-          rustup toolchain install stable --profile minimal --target aarch64-apple-darwin,x86_64-apple-darwin
+          rustup toolchain install stable --profile minimal --target aarch64-apple-darwin
           rustup default stable
-      - name: 建置（Apple 晶片與 Intel）
-        run: cargo build --release --locked --target aarch64-apple-darwin --target x86_64-apple-darwin
-      - name: 合併並包成 mfm.app
+      - name: 建置
+        run: cargo build --release --locked --target aarch64-apple-darwin
+      - name: 包成 mfm.app
         run: |
           mkdir -p "dist/$NAME"
-          lipo -create -output target/mfm \
-            target/aarch64-apple-darwin/release/mfm target/x86_64-apple-darwin/release/mfm
-          lipo target/mfm -verify_arch arm64 x86_64
-          assets/bundle_macos.sh target/mfm "$VERSION" "dist/$NAME"
+          assets/bundle_macos.sh target/aarch64-apple-darwin/release/mfm "$VERSION" "dist/$NAME"
           cp LICENSE "dist/$NAME/"
           cd dist
           ditto -c -k --keepParent "$NAME" "$NAME.zip"
-      - name: 確認解壓縮後的 app 簽章完整且能啟動
+      - name: 確認解壓縮後的 app 簽章完整
         run: |
           check=$(mktemp -d)
           ditto -x -k "dist/$NAME.zip" "$check"
-          app="$check/$NAME/mfm.app"
-          codesign --verify --strict "$app"
-          "$app/Contents/MacOS/mfm" &
-          pid=$!
-          sleep 10
-          kill -0 "$pid" || { echo "::error::mfm 啟動後隨即結束"; exit 1; }
-          kill "$pid"
+          codesign --verify --strict "$check/$NAME/mfm.app"
       - uses: actions/upload-artifact@v7
         with:
           name: macos

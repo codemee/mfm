@@ -6,7 +6,7 @@
 
 ![mfm 主畫面](docs/images/main.png)
 
-> 支援 **Windows** 與 **macOS**。本文的畫面取自 Windows 版。
+> 支援 **Windows** 與 **macOS**（Apple 晶片）。本文的畫面取自 Windows 版。
 >
 > 內文以 `Ctrl` 表示的操作，在 macOS 改按 `⌘`；按鍵不同的另外列出。
 
@@ -19,7 +19,7 @@
 | 系統 | 檔案 |
 |---|---|
 | Windows（x64） | `mfm-版本-windows-x64.zip` |
-| macOS（Apple 晶片與 Intel 通用） | `mfm-版本-macos-universal.zip` |
+| macOS（Apple 晶片） | `mfm-版本-macos-arm64.zip` |
 
 執行檔**沒有**開發者簽章，系統無法確認發行者，第一次開啟時會被擋下。確定檔案是從上面的頁面下載的，再依下列步驟放行。
 
@@ -45,7 +45,7 @@ Get-FileHash .\mfm-版本-windows-x64.zip
 ```
 
 ```bash
-shasum -a 256 mfm-版本-macos-universal.zip
+shasum -a 256 mfm-版本-macos-arm64.zip
 ```
 
 ### 自行編譯

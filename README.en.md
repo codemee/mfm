@@ -6,7 +6,7 @@ A desktop replacement for File Explorer and Finder: split panes any way you like
 
 ![mfm main window](docs/images/main.en.png)
 
-> Runs on **Windows** and **macOS**. Screenshots are from the Windows version.
+> Runs on **Windows** and **macOS** (Apple silicon). Screenshots are from the Windows version.
 >
 > Where the text says `Ctrl`, press `⌘` on macOS; keys that differ are listed separately.
 
@@ -19,7 +19,7 @@ Get the latest zip from [Releases](https://github.com/codemee/mfm/releases):
 | System | File |
 |---|---|
 | Windows (x64) | `mfm-VERSION-windows-x64.zip` |
-| macOS (universal: Apple silicon and Intel) | `mfm-VERSION-macos-universal.zip` |
+| macOS (Apple silicon) | `mfm-VERSION-macos-arm64.zip` |
 
 The binaries are **not** signed by a registered developer, so the system cannot confirm who published them and blocks the first launch. Make sure the file came from the page above, then allow it as follows.
 
@@ -45,7 +45,7 @@ Get-FileHash .\mfm-VERSION-windows-x64.zip
 ```
 
 ```bash
-shasum -a 256 mfm-VERSION-macos-universal.zip
+shasum -a 256 mfm-VERSION-macos-arm64.zip
 ```
 
 ### Build from source

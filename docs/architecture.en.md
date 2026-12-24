@@ -156,7 +156,7 @@ cargo clippy --all-targets --target x86_64-pc-windows-msvc
 
 ## Releasing
 
-`.github/workflows/release.yml` builds the Windows (x64) and macOS (universal) binaries:
+`.github/workflows/release.yml` builds the Windows (x64) and macOS (Apple silicon) binaries:
 
 - Pushing a version tag builds them and publishes a GitHub release. The tag must be `v` plus the version in `Cargo.toml`, or the run stops.
 - Pull requests (when they touch build-related files) and manual runs only build; the files are in that run's artifacts.

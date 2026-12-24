@@ -157,7 +157,7 @@ cargo clippy --all-targets --target x86_64-pc-windows-msvc
 
 ## 發行
 
-`.github/workflows/release.yml` 建置 Windows（x64）與 macOS（通用）執行檔：
+`.github/workflows/release.yml` 建置 Windows（x64）與 macOS（Apple 晶片）執行檔：
 
 - 推送版本標籤：建置並發布到 GitHub release。標籤必須等於 `v` 加上 `Cargo.toml` 的版本，否則中止。
 - pull request（動到建置相關檔案時）與手動執行：只建置，檔案在該次執行的 artifacts。
