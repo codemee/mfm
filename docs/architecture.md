@@ -42,10 +42,11 @@ src/
    │                快速存取、自繪標題列的視窗行為
    ├─ macos/        同一組介面的 macOS 實作（見下方）
    ├─ linux/        Linux 實作（見下方）
-   ├─ transfer.rs、fileops.rs
-   │                macOS 與 Linux 共用的複製、移動、刪除與改名
+   ├─ transfer.rs、fileops.rs、compress.rs
+   │                macOS 與 Linux 共用的複製、移動、刪除、改名與壓縮
    └─ keys.rs       各平台的快捷鍵與提示文字
-assets/             應用程式圖示與產生腳本（`uv run assets/make_icon.py`）
+assets/             應用程式圖示與產生腳本（`uv run assets/make_icon.py`）、
+                    macOS 打包腳本、Linux 選單項目
 build.rs            Windows 內嵌圖示，macOS 內嵌 Info.plist
 ```
 
@@ -126,7 +127,7 @@ build.rs            Windows 內嵌圖示，macOS 內嵌 Info.plist
 |---|---|
 | `main_loop.rs` | 把工作排到主執行緒 |
 | `copy.rs`、`fileops.rs` | 複製單一檔案，以及垃圾桶與新增資料夾；核心在 `platform/transfer.rs` 與 `platform/fileops.rs`，和 Linux 共用 |
-| `compress.rs` | 壓縮成 zip |
+| `archive.rs` | 壓縮用的 `ditto`、`tar` 指令；流程在 `platform/compress.rs`，和 Linux 共用 |
 | `dialogs.rs` | 詢問、錯誤與進度視窗 |
 | `clipboard.rs`、`dragdrop.rs` | 剪貼簿與拖放 |
 | `context_menu.rs`、`responder.rs` | 右鍵功能表，以及服務、快速查看需要的回應鏈物件 |
@@ -258,4 +259,4 @@ macOS 版由 `assets/bundle_macos.sh` 包成 `mfm.app`，只有臨時（ad-hoc�
 ## 語法與配色檔
 
 - 位置：mfm 設定資料夾裡的 `syntax`、`themes`。
-- 讀取順序：mfm 的資料夾優先，其次是 FEditor 的（Windows 為 `%APPDATA%\feditor\`，macOS 為 `~/Library/Application Support/feditor/`）。
+- 讀取順序：mfm 的資料夾優先，其次是 FEditor 的（Windows 為 `%APPDATA%\feditor\`，macOS 為 `~/Library/Application Support/feditor/`，Linux 為 `~/.config/feditor/`）。

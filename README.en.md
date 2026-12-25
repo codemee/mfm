@@ -224,7 +224,7 @@ Drag the dividers in the details list to resize columns; double-click a divider 
 
 | Section | Contents |
 |---|---|
-| Quick access | The folders in File Explorer's Quick access or Finder's sidebar |
+| Quick access | The folders in File Explorer's Quick access or Finder's sidebar; on Linux, the common user folders and the bookmarks in Files |
 | Favorites | Folders you pick |
 | This PC | Drives and the folder tree |
 
@@ -249,7 +249,7 @@ Drag the dividers in the details list to resize columns; double-click a divider 
 | Diagram files (`.mmd`, `.mermaid`, `.dot`, `.gv`) | The diagram | Yes |
 | Image | Large view | |
 | Other text files | The first 64 KB (UTF-8, UTF-16, Big5), with syntax highlighting for code, including CSS and JavaScript inside HTML | |
-| Video, PDF, etc. | System thumbnail | |
+| Video, PDF, Office documents, etc. | System thumbnail; on Linux, LibreOffice renders the first page of Office documents | |
 | Folder or several items | File count and total size, including subfolders | |
 
 - "Source" at the top right switches between the formatted view and the file's text.
@@ -401,6 +401,7 @@ Drop onto another pane, a folder, a tab, the path bar or the sidebar, or drag to
 - macOS: cutting in mfm and pasting in Finder copies the files and leaves the originals; pasting in mfm moves them.
 - macOS: the context menu has no Finder tags or third-party Finder extensions.
 - Linux: when you drag from mfm to Files, Files decides what happens, usually a copy; dragging into mfm follows the table above.
+- Linux: middle-click does not paste text.
 - Linux: the sidebar lists mounted drives only, and a new system icon theme shows up after restarting mfm.
 - No recursive search, and no browsing of FTP or archive contents.
 
