@@ -166,7 +166,7 @@ cargo clippy --all-targets --target x86_64-pc-windows-msvc
 
 ## Releasing
 
-`.github/workflows/release.yml` builds the Windows (x64) and macOS (Apple silicon) binaries:
+`.github/workflows/release.yml` builds the Windows (x64), macOS (Apple silicon) and Linux (x64, ARM64) binaries:
 
 - Pushing a version tag builds them and publishes a GitHub release. The tag must be `v` plus the version in `Cargo.toml`, or the run stops.
 - Pull requests (when they touch build-related files) and manual runs only build; the files are in that run's artifacts.
@@ -177,7 +177,7 @@ git tag v0.1.0
 git push origin v0.1.0
 ```
 
-`assets/bundle_macos.sh` packs the macOS build into `mfm.app` with an ad-hoc signature only and no notarization; the Windows build is unsigned.
+`assets/bundle_macos.sh` packs the macOS build into `mfm.app` with an ad-hoc signature only and no notarization; the Windows build is unsigned. The Linux builds are made on Ubuntu 24.04 and therefore need glibc 2.39 or later.
 
 ## Syntax and scheme files
 

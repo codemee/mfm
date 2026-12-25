@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=mfm
+Comment=Multi-pane file manager
+Comment[zh_TW]=多窗格檔案管理器
+Exec=mfm %f
+Icon=mfm
+Terminal=false
+Categories=System;FileTools;FileManager;
+MimeType=inode/directory;
+StartupWMClass=mfm

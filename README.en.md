@@ -14,14 +14,16 @@ A desktop replacement for File Explorer and Finder: split panes any way you like
 
 ### Download
 
-Get the latest zip from [Releases](https://github.com/codemee/mfm/releases):
+Get the latest version from [Releases](https://github.com/codemee/mfm/releases):
 
 | System | File |
 |---|---|
 | Windows (x64) | `mfm-VERSION-windows-x64.zip` |
 | macOS (Apple silicon) | `mfm-VERSION-macos-arm64.zip` |
+| Linux (x64) | `mfm-VERSION-linux-x64.tar.gz` |
+| Linux (ARM64) | `mfm-VERSION-linux-arm64.tar.gz` |
 
-The binaries are **not** signed by a registered developer, so the system cannot confirm who published them and blocks the first launch. Make sure the file came from the page above, then allow it as follows.
+The Windows and macOS binaries are **not** signed by a registered developer, so the system cannot confirm who published them and blocks the first launch. Make sure the file came from the page above, then allow it as follows.
 
 **Windows**
 
@@ -38,6 +40,24 @@ The binaries are **not** signed by a registered developer, so the system cannot 
 
 You may have to repeat this after each update.
 
+**Linux**
+
+Requires Ubuntu 24.04, or another distribution with glibc 2.39 or later. Extract the archive and run `mfm` inside it:
+
+```bash
+tar -xzf mfm-VERSION-linux-arm64.tar.gz
+./mfm-VERSION-linux-arm64/mfm
+```
+
+To add it to the application menu, run this in the extracted folder:
+
+```bash
+install -Dm755 mfm ~/.local/bin/mfm
+install -Dm644 mfm.png ~/.local/share/icons/hicolor/256x256/apps/mfm.png
+install -Dm644 mfm.desktop ~/.local/share/applications/mfm.desktop
+sed -i "s|^Exec=mfm|Exec=$HOME/.local/bin/mfm|" ~/.local/share/applications/mfm.desktop
+```
+
 To check a download, compare the output of these commands with `SHA256SUMS.txt` on the same page:
 
 ```powershell
@@ -45,7 +65,8 @@ Get-FileHash .\mfm-VERSION-windows-x64.zip
 ```
 
 ```bash
-shasum -a 256 mfm-VERSION-macos-arm64.zip
+shasum -a 256 mfm-VERSION-macos-arm64.zip    # macOS
+sha256sum mfm-VERSION-linux-arm64.tar.gz       # Linux
 ```
 
 ### Build from source

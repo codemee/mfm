@@ -14,14 +14,16 @@
 
 ### 下載執行檔
 
-到 [Releases](https://github.com/codemee/mfm/releases) 下載最新版的 zip：
+到 [Releases](https://github.com/codemee/mfm/releases) 下載最新版：
 
 | 系統 | 檔案 |
 |---|---|
 | Windows（x64） | `mfm-版本-windows-x64.zip` |
 | macOS（Apple 晶片） | `mfm-版本-macos-arm64.zip` |
+| Linux（x64） | `mfm-版本-linux-x64.tar.gz` |
+| Linux（ARM64） | `mfm-版本-linux-arm64.tar.gz` |
 
-執行檔**沒有**開發者簽章，系統無法確認發行者，第一次開啟時會被擋下。確定檔案是從上面的頁面下載的，再依下列步驟放行。
+Windows 與 macOS 的執行檔**沒有**開發者簽章，系統無法確認發行者，第一次開啟時會被擋下。確定檔案是從上面的頁面下載的，再依下列步驟放行。
 
 **Windows**
 
@@ -38,6 +40,24 @@
 
 每次更新版本都可能要重做一次。
 
+**Linux**
+
+需要 Ubuntu 24.04 或 glibc 2.39 以上的版本。解壓縮後執行裡面的 `mfm`：
+
+```bash
+tar -xzf mfm-版本-linux-arm64.tar.gz
+./mfm-版本-linux-arm64/mfm
+```
+
+要加到應用程式選單，在解壓縮的資料夾裡執行：
+
+```bash
+install -Dm755 mfm ~/.local/bin/mfm
+install -Dm644 mfm.png ~/.local/share/icons/hicolor/256x256/apps/mfm.png
+install -Dm644 mfm.desktop ~/.local/share/applications/mfm.desktop
+sed -i "s|^Exec=mfm|Exec=$HOME/.local/bin/mfm|" ~/.local/share/applications/mfm.desktop
+```
+
 要核對下載的檔案，把下列指令的結果與同一頁的 `SHA256SUMS.txt` 比對：
 
 ```powershell
@@ -45,7 +65,8 @@ Get-FileHash .\mfm-版本-windows-x64.zip
 ```
 
 ```bash
-shasum -a 256 mfm-版本-macos-arm64.zip
+shasum -a 256 mfm-版本-macos-arm64.zip    # macOS
+sha256sum mfm-版本-linux-arm64.tar.gz       # Linux
 ```
 
 ### 自行編譯
