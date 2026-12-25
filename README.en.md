@@ -121,10 +121,11 @@ Give tabs in different panes the same color, then show just that group.
 | Color a tab | Right-click the tab and pick one of 7 colors |
 | Remove the color | Right-click the tab and press × next to the colors |
 | Show only one color | Click that color's dot on the toolbar, or use the tab's context menu |
+| Show only uncolored tabs | Click the hollow dot on the toolbar |
 | Show all tabs again | Click the dot again, or press × next to the dots |
 
-- The toolbar lists only the colors in use.
-- While filtering, panes without a tab of that color are tucked away; the layout comes back unchanged.
+- The dot before a tab's name is its color; the toolbar lists only the colors in use.
+- While filtering, panes without a matching tab are tucked away; the layout comes back unchanged.
 - Tabs opened while filtering get the same color. Tabs cannot be dragged while filtering.
 - Colors are saved; mfm always starts with all tabs shown.
 
@@ -326,7 +327,7 @@ Finder's menu cannot be embedded in other programs, so mfm provides similar entr
 
 ### Drag and drop
 
-Drop onto another pane, a folder, a tab, the path bar or the sidebar, or drag to and from File Explorer, Finder and other programs.
+Drop onto another pane, a folder, a tab, the path bar or the sidebar, or drag to and from File Explorer, Finder and other programs. Pause over a tab while dragging to switch to it, then drop into a folder inside.
 
 | Situation | Result |
 |---|---|

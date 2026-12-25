@@ -7,7 +7,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
 
 use eframe::egui::{self, Key, Modifiers, Ui};
-use egui_dock::{DockArea, DockState, NodeIndex, NodePath, TabStyle, TabViewer};
+use egui_dock::{DockArea, DockState, NodeIndex, NodePath, TabViewer};
 
 use crate::chrome;
 use crate::config::Config;
@@ -35,6 +35,9 @@ fn home_dir() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("."))
 }
 
+/// 只顯示這個標色的頁籤；`None` 指沒有標色的頁籤。
+type ColorFilter = Option<TabColor>;
+
 /// 版面調整指令：在 `DockArea` 繪製中無法改版面，先排入佇列。
 enum LayoutCommand {
     Add(NodePath),
@@ -42,8 +45,8 @@ enum LayoutCommand {
     SplitRight(NodePath, PathBuf, Option<TabColor>),
     SplitDown(NodePath, PathBuf, Option<TabColor>),
     ToggleZoom(NodePath),
-    /// 只顯示這個標色的頁籤；`None` 表示全部顯示。
-    Filter(Option<TabColor>),
+    /// 依標色篩選頁籤；`None` 表示全部顯示。
+    Filter(Option<ColorFilter>),
     Close(u64),
 }
 
@@ -51,7 +54,7 @@ struct Viewer<'a> {
     show_hidden: bool,
     cut: &'a HashSet<PathBuf>,
     zoomed: bool,
-    color_filter: Option<TabColor>,
+    color_filter: Option<ColorFilter>,
     /// 頁籤標題的字型。
     font: egui::FontId,
     /// 這一幀被雙擊的頁籤。
@@ -64,6 +67,8 @@ struct Viewer<'a> {
     layout: Vec<LayoutCommand>,
     /// 頁籤關閉按鈕的位置，以及滑鼠是否停在上面。
     crosses: Vec<(egui::Rect, bool)>,
+    /// 各頁籤的位置，拖曳檔案停在上面時切換過去。
+    tabs: Vec<(egui::Rect, u64)>,
 }
 
 /// 側邊欄與預覽窗格的圓角外框，線條與圓角和檔案窗格一致。
@@ -123,25 +128,6 @@ impl TabViewer for Viewer<'_> {
         // 其餘文字沿用頁籤樣式的顏色
         job.append(&title, 0.0, format(egui::Color32::PLACEHOLDER));
         job.into()
-    }
-
-    /// 有標色的頁籤，底色混入一點標色。
-    fn tab_style_override(&self, tab: &Tab, style: &TabStyle) -> Option<TabStyle> {
-        let color = tab.color?.rgb();
-        let mut style = style.clone();
-        // 沒有選到的頁籤淡一些，才分得出哪個是作用中
-        for (state, amount) in [
-            (&mut style.active, 0.24),
-            (&mut style.active_with_kb_focus, 0.24),
-            (&mut style.focused, 0.24),
-            (&mut style.focused_with_kb_focus, 0.24),
-            (&mut style.hovered, 0.16),
-            (&mut style.inactive, 0.08),
-            (&mut style.inactive_with_kb_focus, 0.08),
-        ] {
-            state.bg_fill = state.bg_fill.lerp_to_gamma(color, amount);
-        }
-        Some(style)
     }
 
     fn ui(&mut self, ui: &mut Ui, tab: &mut Tab) {
@@ -228,6 +214,7 @@ impl TabViewer for Viewer<'_> {
     fn on_tab_button(&mut self, tab: &mut Tab, response: &egui::Response) {
         self.zones
             .push(Zone::folder(response.rect, tab.path.clone()));
+        self.tabs.push((response.rect, tab.id));
         let cross = close_rect(response.rect);
         let on_cross = |pos: Option<egui::Pos2>| pos.is_some_and(|p| cross.contains(p));
         let closing = response.clicked() && on_cross(response.interact_pointer_pos());
@@ -246,7 +233,7 @@ impl TabViewer for Viewer<'_> {
             ui.spacing_mut().item_spacing.x = 2.0;
             for color in TabColor::ALL {
                 let on = tab.color == Some(color);
-                if chrome::color_dot(ui, color.rgb(), color.label(), on).clicked() {
+                if chrome::color_dot(ui, Some(color.rgb()), color.label(), on).clicked() {
                     tab.color = Some(color);
                     ui.close();
                 }
@@ -272,7 +259,7 @@ impl TabViewer for Viewer<'_> {
                 self.layout.push(LayoutCommand::Filter(None));
             }
         } else if color.is_some() && item(ui, t("只顯示這個顏色的頁籤"), "") {
-            self.layout.push(LayoutCommand::Filter(color));
+            self.layout.push(LayoutCommand::Filter(Some(color)));
         }
         ui.separator();
         if item(ui, t("加到最愛"), &platform::hint(Shortcut::Favorite)) {
@@ -330,10 +317,6 @@ impl TabViewer for FilteredViewer<'_, '_> {
             Some(tab) => self.inner.title(tab),
             None => "".into(),
         }
-    }
-
-    fn tab_style_override(&self, id: &u64, style: &TabStyle) -> Option<TabStyle> {
-        self.inner.tab_style_override(self.tabs.get(id)?, style)
     }
 
     fn ui(&mut self, ui: &mut Ui, id: &mut u64) {
@@ -458,8 +441,9 @@ pub struct App {
     dock: DockState<Tab>,
     /// 有窗格放大時，這裡保存完整版面與被放大的窗格，`dock` 只含該窗格。
     zoom: Option<(DockState<Tab>, NodePath)>,
-    /// 只顯示這個標色的頁籤；不保存，重新開啟時一律全部顯示。
-    color_filter: Option<TabColor>,
+    /// 依標色篩選頁籤；不保存，重新開啟時一律全部顯示。
+    color_filter: Option<ColorFilter>,
+    tab_hover: dnd::TabHover,
     show_hidden: bool,
     window_size: [f32; 2],
     sidebar: Sidebar,
@@ -512,6 +496,7 @@ impl App {
             dock,
             zoom: None,
             color_filter: None,
+            tab_hover: dnd::TabHover::default(),
             show_hidden: config.show_hidden,
             window_size: config.window_size,
             sidebar: Sidebar::new(config.favorites, config.quick_open, config.favorites_open),
@@ -550,7 +535,7 @@ impl App {
     /// 篩選中新增的頁籤沒有指定標色時，跟著篩選的顏色，才看得到它。
     fn new_tab(&self, folder: PathBuf, color: Option<TabColor>) -> Tab {
         let mut tab = Tab::new(folder);
-        tab.color = color.or(self.color_filter);
+        tab.color = color.or(self.color_filter.flatten());
         tab
     }
 
@@ -560,17 +545,21 @@ impl App {
         self.dock.push_to_focused_leaf(tab);
     }
 
-    fn set_color_filter(&mut self, color: Option<TabColor>) {
+    fn set_color_filter(&mut self, color: Option<ColorFilter>) {
         // 同色的頁籤可能在其他窗格，先還原放大的窗格
         self.unzoom();
         self.color_filter = color;
     }
 
-    /// 篩選中確保焦點在看得到的頁籤；這個顏色的頁籤都沒了就取消篩選。
+    /// 篩選中確保焦點在看得到的頁籤；沒有符合的頁籤，或已經沒有任何標色時取消篩選。
     fn check_color_filter(&mut self) {
         let Some(color) = self.color_filter else {
             return;
         };
+        if self.filter_choices().is_empty() {
+            self.color_filter = None;
+            return;
+        }
         if layout::focus_color(&mut self.dock, color) {
             return;
         }
@@ -580,17 +569,20 @@ impl App {
         }
     }
 
-    /// 目前有頁籤使用的標色。
-    fn used_colors(&self) -> Vec<TabColor> {
+    /// 可以選的篩選：沒有標色，以及使用中的各個標色。完全沒有標色時不需要篩選。
+    fn filter_choices(&self) -> Vec<ColorFilter> {
         let hidden = self.zoom.iter().flat_map(|(full, _)| full.iter_all_tabs());
-        let used: Vec<TabColor> = self
+        let used: Vec<Option<TabColor>> = self
             .dock
             .iter_all_tabs()
             .chain(hidden)
-            .filter_map(|(_, tab)| tab.color)
+            .map(|(_, tab)| tab.color)
             .collect();
-        TabColor::ALL
-            .into_iter()
+        if used.iter().all(Option::is_none) {
+            return Vec::new();
+        }
+        std::iter::once(None)
+            .chain(TabColor::ALL.map(Some))
             .filter(|c| used.contains(c))
             .collect()
     }
@@ -1024,24 +1016,24 @@ impl App {
             });
     }
 
-    /// 使用中的標色，點一下只顯示該色的頁籤，再點一下全部顯示。
+    /// 點一下只顯示該色（空心圓點為沒有標色）的頁籤，再點一下全部顯示。
     fn color_dots(&mut self, ui: &mut Ui) {
-        let colors = self.used_colors();
+        let colors = self.filter_choices();
         if colors.is_empty() {
             return;
         }
         chrome::separator(ui);
         for color in colors {
             let on = self.color_filter == Some(color);
-            let hint = if on {
-                t("顯示所有頁籤").to_owned()
-            } else {
-                fill(
+            let hint = match color {
+                _ if on => t("顯示所有頁籤").to_owned(),
+                Some(color) => fill(
                     "只顯示{color}頁籤",
                     &[("color", color.label().to_lowercase())],
-                )
+                ),
+                None => t("只顯示沒有標色的頁籤").to_owned(),
             };
-            if chrome::color_dot(ui, color.rgb(), &hint, on).clicked() {
+            if chrome::color_dot(ui, color.map(TabColor::rgb), &hint, on).clicked() {
                 self.set_color_filter((!on).then_some(color));
             }
         }
@@ -1221,6 +1213,7 @@ impl eframe::App for App {
             actions: &mut actions,
             layout: Vec::new(),
             crosses: Vec::new(),
+            tabs: Vec::new(),
         };
         let mut style = egui_dock::Style::from_egui(ui.style());
         style.tab_bar.height = 30.0;
@@ -1247,6 +1240,10 @@ impl eframe::App for App {
             tab.bg_fill = active;
             tab.text_color = ui.visuals().strong_text_color();
         }
+        // 沒選到的頁籤文字淡一些，才看得出每個窗格目前是哪一個
+        let weak = ui.visuals().weak_text_color();
+        style.tab.inactive.text_color = weak;
+        style.tab.inactive_with_kb_focus.text_color = weak;
         // 清單所在的內容區用配色的編輯區底色
         let body = ui.visuals().extreme_bg_color;
         style.tab.tab_body.bg_fill = body;
@@ -1285,6 +1282,15 @@ impl eframe::App for App {
                     );
                 }
             });
+        let hovered = dnd::pointer().and_then(|pos| {
+            let tab = viewer.tabs.iter().find(|(rect, _)| rect.contains(pos))?;
+            Some(tab.1)
+        });
+        if let Some(id) = self.tab_hover.update(hovered, Instant::now())
+            && layout::activate(&mut self.dock, id)
+        {
+            ctx.request_repaint();
+        }
         dnd::set_zones(viewer.zones);
         if let Some(rect) = dnd::highlight() {
             let layer = egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("drop"));
@@ -1395,7 +1401,7 @@ mod tests {
                     show_hidden: false,
                     cut: &cut,
                     zoomed: false,
-                    color_filter: Some(TabColor::Red),
+                    color_filter: Some(Some(TabColor::Red)),
                     font: egui::TextStyle::Button.resolve(ui.style()),
                     double_clicked: None,
                     zones: Vec::new(),
@@ -1404,6 +1410,7 @@ mod tests {
                     actions: &mut actions,
                     layout: Vec::new(),
                     crosses: Vec::new(),
+                    tabs: Vec::new(),
                 };
                 let style = egui_dock::Style::from_egui(ui.style());
                 let splits = egui_dock::AllowedSplits::None;
@@ -1445,7 +1452,7 @@ mod tests {
         let tabs = vec![tab("other", None), tab("one", red), tab("two", red)];
         let [_, right] = tree.split_right(NodeIndex::root(), 0.5, tabs);
         tree.split_below(right, 0.5, vec![tab("three", red)]);
-        assert!(layout::focus_color(&mut dock, TabColor::Red));
+        assert!(layout::focus_color(&mut dock, Some(TabColor::Red)));
         let mut h = Harness {
             ctx: egui::Context::default(),
             dock,

@@ -100,6 +100,7 @@ const ENGLISH: &[(&str, &str)] = &[
     ("灰色", "Gray"),
     ("只顯示這個顏色的頁籤", "Show only tabs of this color"),
     ("只顯示{color}頁籤", "Show only tabs colored {color}"),
+    ("只顯示沒有標色的頁籤", "Show only uncolored tabs"),
     ("顯示所有頁籤", "Show all tabs"),
     ("收合", "Collapse"),
     ("展開", "Expand"),

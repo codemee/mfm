@@ -144,7 +144,7 @@ impl DropView {
         repaint();
         let operation = operation(effect, mask);
         if operation == NSDragOperation::None {
-            dnd::leave();
+            dnd::reject();
         }
         operation
     }

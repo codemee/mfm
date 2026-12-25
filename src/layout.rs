@@ -1,4 +1,4 @@
-//! 窗格放大／還原，以及只顯示某個標色的頁籤。
+//! 窗格放大／還原，以及只顯示某個標色（或沒有標色）的頁籤。
 //!
 //! 放大時把該窗格的頁籤搬到一個只有單一窗格的 `DockState` 顯示；原本的版面原封不動留著
 //! （只有那個窗格暫時沒有頁籤），還原時再搬回去。
@@ -13,12 +13,13 @@ use egui_dock::{DockState, Node, NodeIndex, NodePath, SurfaceIndex, TabIndex, Ta
 use crate::tab::{Tab, TabColor};
 
 /// 讓作用中的頁籤與焦點都落在看得到的頁籤上。沒有任何頁籤是這個顏色時回傳 `false`。
-pub fn focus_color(full: &mut DockState<Tab>, color: TabColor) -> bool {
+/// `color` 為 `None` 時指沒有標色的頁籤。
+pub fn focus_color(full: &mut DockState<Tab>, color: Option<TabColor>) -> bool {
     let mut first = None;
     let mut focus_ok = false;
     let focused = full.focused_leaf();
     for (path, leaf) in full.iter_leaves_mut() {
-        let matches = |tab: &Tab| tab.color == Some(color);
+        let matches = |tab: &Tab| tab.color == color;
         let Some(found) = leaf.tabs.iter().position(matches) else {
             continue;
         };
@@ -37,14 +38,26 @@ pub fn focus_color(full: &mut DockState<Tab>, color: TabColor) -> bool {
     true
 }
 
+/// 讓頁籤成為所在窗格的作用中頁籤，焦點留在原本的窗格；有改變時回傳 `true`。
+pub fn activate(full: &mut DockState<Tab>, id: u64) -> bool {
+    for (_, leaf) in full.iter_leaves_mut() {
+        if let Some(index) = leaf.tabs.iter().position(|t| t.id == id) {
+            let changed = leaf.active != TabIndex(index);
+            leaf.active = TabIndex(index);
+            return changed;
+        }
+    }
+    false
+}
+
 /// 頁籤編號與它在版面中的位置。
 fn positions(dock: &DockState<Tab>) -> HashMap<u64, TabPath> {
     dock.iter_all_tabs().map(|(p, t)| (t.id, p)).collect()
 }
 
 /// 只含 `color` 頁籤（以編號表示）的版面。要先呼叫 [`focus_color`] 確定有符合的頁籤。
-pub fn filtered(full: &DockState<Tab>, color: TabColor) -> DockState<u64> {
-    let mut view = full.map_tabs(|t| (t.id, t.color == Some(color)));
+pub fn filtered(full: &DockState<Tab>, color: Option<TabColor>) -> DockState<u64> {
+    let mut view = full.map_tabs(|t| (t.id, t.color == color));
     // `filter_map_tabs` 遇到巢狀分割時會留下錯位的節點，所以逐一移除窗格
     loop {
         let hidden = view
@@ -258,8 +271,8 @@ mod tests {
     fn filter_shows_one_color_across_panes() {
         let mut full = colored();
         let before = paths(&full);
-        assert!(focus_color(&mut full, TabColor::Red));
-        let mut view = filtered(&full, TabColor::Red);
+        assert!(focus_color(&mut full, Some(TabColor::Red)));
+        let mut view = filtered(&full, Some(TabColor::Red));
         assert_eq!(view.iter_leaves().count(), 2);
         assert_eq!(shown(&view, &full), ["b", "b2", "d"]);
         // 每個窗格都對應得到，焦點也在看得到的窗格
@@ -297,8 +310,8 @@ mod tests {
             let keep = matches!(tab.title().as_str(), "c" | "d");
             tab.color = keep.then_some(TabColor::Blue);
         }
-        assert!(focus_color(&mut full, TabColor::Blue));
-        let mut view = filtered(&full, TabColor::Blue);
+        assert!(focus_color(&mut full, Some(TabColor::Blue)));
+        let mut view = filtered(&full, Some(TabColor::Blue));
         assert_eq!(shown(&view, &full), ["c", "d"]);
         assert_eq!(view.iter_leaves().count(), 2);
         let root = &mut view.main_surface_mut()[NodeIndex::root()];
@@ -309,7 +322,32 @@ mod tests {
     #[test]
     fn filter_without_matches() {
         let mut full = colored();
-        assert!(!focus_color(&mut full, TabColor::Purple));
+        assert!(!focus_color(&mut full, Some(TabColor::Purple)));
+    }
+
+    #[test]
+    fn activating_a_tab_keeps_focus() {
+        let mut full = colored();
+        assert!(focus_color(&mut full, None));
+        let focus = full.focused_leaf();
+        let (path, id) = full
+            .iter_all_tabs()
+            .find(|(_, t)| t.title() == "b2")
+            .map(|(p, t)| (p, t.id))
+            .unwrap();
+        assert!(activate(&mut full, id));
+        assert!(!activate(&mut full, id), "已經是作用中");
+        assert_eq!(full.leaf(path.node_path()).unwrap().active, path.tab);
+        assert_eq!(full.focused_leaf(), focus);
+    }
+
+    #[test]
+    fn filter_uncolored_tabs() {
+        let mut full = colored();
+        assert!(focus_color(&mut full, None));
+        let view = filtered(&full, None);
+        assert_eq!(shown(&view, &full), ["a", "x"]);
+        assert_eq!(view.iter_leaves().count(), 2);
     }
 
     #[test]
