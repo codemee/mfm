@@ -22,7 +22,7 @@ use super::main_loop::on_main;
 use super::transfer::display_name;
 use super::{clipboard, dialogs, file_url, icons, responder};
 use crate::i18n::{fill, t};
-use crate::platform::{self, MenuTarget};
+use crate::platform::{self, MenuTarget, fileops};
 
 /// 功能表結束時呼叫；參數為 `true` 表示使用者選了「重新命名」，由清單自己處理。
 type Done = Box<dyn FnOnce(bool) + Send>;

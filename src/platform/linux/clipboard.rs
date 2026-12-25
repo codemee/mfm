@@ -1,22 +1,23 @@
-//! 檔案剪貼簿，和「檔案」（Nautilus）、Dolphin 等檔案管理員互通。
+//! 剪貼簿與拖放的資料格式，和「檔案」（Nautilus）、Dolphin 等檔案管理員互通。
 //!
 //! Linux 有 Wayland 與 X11 兩種視窗系統，剪貼簿的做法完全不同，各由一條背景執行緒處理。
 //! 這裡是兩者共用的部分：格式轉換，以及剪貼簿目前內容的快照。
 
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Condvar, Mutex, MutexGuard, OnceLock};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 use std::time::Duration;
 
 use eframe::egui;
-use raw_window_handle::{HasDisplayHandle, RawDisplayHandle};
+use raw_window_handle::{HasDisplayHandle, HasWindowHandle, RawDisplayHandle, RawWindowHandle};
 
+use super::plugin::Bridge;
 use super::xdg::{file_uri, uri_path};
+use crate::dnd::Keys;
 
 /// GNOME 系列的檔案管理員：第一行是 `copy` 或 `cut`，接著每行一個網址。
 const GNOME: &str = "x-special/gnome-copied-files";
 /// 各程式通用的檔案清單，分不出複製或剪下。
-const URIS: &str = "text/uri-list";
+pub(super) const URIS: &str = "text/uri-list";
 /// KDE 用另一種格式標示剪下。
 const KDE_CUT: &str = "application/x-kde-cutselection";
 const TEXT: [&str; 4] = [
@@ -37,17 +38,34 @@ pub(super) trait Backend: Send + Sync {
     /// 放進剪貼簿；沒有任何格式代表清除。
     fn offer(&self, formats: Formats);
 
+    /// 開始把檔案拖出去；滑鼠左鍵還按著時才有作用。
+    fn drag(&self, paths: Vec<PathBuf>);
+
+    /// 滑鼠在視窗裡的位置與按著的按鍵；只有拖進來的檔案由 winit 接收時（X11）才需要。
+    fn pointer(&self) -> Option<(egui::Pos2, Keys)> {
+        None
+    }
+
     /// 視窗系統的連線即將關閉。
     fn stop(&self) {}
 }
 
 /// 其他程式放在剪貼簿裡的內容。兩個函式都可能要等對方回應。
-pub(super) trait Source: Send + 'static {
+pub(super) trait Source: Send + Sync + 'static {
     fn formats(&self) -> Vec<String>;
     fn read(&self, format: &str) -> Option<Vec<u8>>;
 }
 
+/// 剪貼簿裡的文字；其他程式的內容到貼上時才讀取。
+#[derive(Clone)]
+enum Text {
+    None,
+    Own(String),
+    Remote(Arc<dyn Source>),
+}
+
 struct State {
+    text: Text,
     files: Option<Files>,
     /// 正在向其他程式讀取。
     reading: bool,
@@ -57,6 +75,7 @@ struct State {
 }
 
 static STATE: Mutex<State> = Mutex::new(State {
+    text: Text::None,
     files: None,
     reading: false,
     generation: 0,
@@ -66,19 +85,35 @@ static CHANGED: Condvar = Condvar::new();
 static BACKEND: OnceLock<Box<dyn Backend>> = OnceLock::new();
 static CONTEXT: OnceLock<egui::Context> = OnceLock::new();
 
-pub fn init(frame: &impl HasDisplayHandle, ctx: &egui::Context) {
+pub fn init(frame: &(impl HasDisplayHandle + HasWindowHandle), ctx: &egui::Context) {
     let _ = CONTEXT.set(ctx.clone());
-    let backend: Option<Box<dyn Backend>> = match frame.display_handle().map(|h| h.as_raw()) {
-        Ok(RawDisplayHandle::Wayland(handle)) => super::wayland::start(handle.display)
-            .map(|clipboard| Box::new(clipboard) as Box<dyn Backend>),
-        Ok(RawDisplayHandle::Xlib(_) | RawDisplayHandle::Xcb(_)) => {
-            super::x11::start().map(|clipboard| Box::new(clipboard) as Box<dyn Backend>)
-        }
-        _ => None,
+    let Ok(window) = frame.window_handle().map(|h| h.as_raw()) else {
+        return;
     };
+    let backend: Option<Box<dyn Backend>> =
+        match (frame.display_handle().map(|h| h.as_raw()), window) {
+            (Ok(RawDisplayHandle::Wayland(handle)), RawWindowHandle::Wayland(window)) => {
+                super::wayland::start(handle.display, window.surface)
+                    .map(|clipboard| Box::new(clipboard) as Box<dyn Backend>)
+            }
+            (_, RawWindowHandle::Xlib(window)) => super::x11::start(window.window as u32)
+                .map(|clipboard| Box::new(clipboard) as Box<dyn Backend>),
+            (_, RawWindowHandle::Xcb(window)) => super::x11::start(window.window.get())
+                .map(|clipboard| Box::new(clipboard) as Box<dyn Backend>),
+            _ => None,
+        };
     if let Some(backend) = backend {
         let _ = BACKEND.set(backend);
+        ctx.add_plugin(Bridge::default());
     }
+}
+
+pub(super) fn backend() -> Option<&'static dyn Backend> {
+    BACKEND.get().map(|backend| &**backend)
+}
+
+pub(super) fn context() -> Option<&'static egui::Context> {
+    CONTEXT.get()
 }
 
 fn state() -> MutexGuard<'static, State> {
@@ -102,7 +137,7 @@ fn store(state: &mut State, files: Option<Files>) {
 pub(super) struct Formats(Vec<(&'static str, Vec<u8>)>);
 
 impl Formats {
-    fn new(paths: &[PathBuf], cut: bool) -> Self {
+    pub fn new(paths: &[PathBuf], cut: bool) -> Self {
         if paths.is_empty() {
             return Self::default();
         }
@@ -120,6 +155,10 @@ impl Formats {
         formats.extend(TEXT.map(|name| (name, text.join("\n"))));
         let formats = formats.into_iter().map(|(n, data)| (n, data.into_bytes()));
         Self(formats.collect())
+    }
+
+    fn text(text: &str) -> Self {
+        Self(TEXT.map(|name| (name, text.as_bytes().to_vec())).into())
     }
 
     pub fn is_empty(&self) -> bool {
@@ -141,13 +180,18 @@ pub(super) fn selection_changed(source: Option<impl Source>) {
     let mut current = state();
     current.generation = current.generation.wrapping_add(1);
     let generation = current.generation;
+    let source = source.map(Arc::new);
+    current.text = match &source {
+        Some(source) => Text::Remote(source.clone()),
+        None => Text::None,
+    };
     let Some(source) = source else {
         return store(&mut current, None);
     };
     current.reading = true;
     drop(current);
     std::thread::spawn(move || {
-        let files = read_files(&source);
+        let files = read_files(&*source);
         let mut state = state();
         if state.generation == generation {
             store(&mut state, files);
@@ -169,7 +213,7 @@ fn read_files(source: &impl Source) -> Option<Files> {
     (!paths.is_empty()).then_some((paths, cut))
 }
 
-fn parse_uris(data: &[u8]) -> Vec<PathBuf> {
+pub(super) fn parse_uris(data: &[u8]) -> Vec<PathBuf> {
     let text = String::from_utf8_lossy(data);
     // `#` 開頭是註解；有些程式會在結尾多一個 NUL
     text.trim_end_matches('\0')
@@ -192,40 +236,17 @@ fn parse_gnome(data: &[u8]) -> Option<Files> {
 
 /// 這一幀是否要貼上檔案。
 pub fn take_paste_request() -> bool {
-    /// 這次按下 V 時已經收到貼上事件。
-    static PASTED: AtomicBool = AtomicBool::new(false);
-    let Some(ctx) = CONTEXT.get() else {
-        return false;
-    };
-    let requested = ctx.input(|i| {
-        let mut requested = false;
-        for event in &i.events {
-            match event {
-                egui::Event::Paste(_) => {
-                    requested = true;
-                    PASTED.store(true, Ordering::Relaxed);
-                }
-                // 剪貼簿沒有附上文字時，egui 不會送出貼上事件，只看得到放開按鍵
-                egui::Event::Key {
-                    key: egui::Key::V,
-                    pressed: false,
-                    modifiers,
-                    ..
-                } => {
-                    let pasted = PASTED.swap(false, Ordering::Relaxed);
-                    requested |= !pasted && modifiers.command_only();
-                }
-                _ => {}
-            }
-        }
-        requested
-    });
-    requested && has_files()
+    let pasted = |i: &egui::InputState| i.events.iter().any(|e| matches!(e, egui::Event::Paste(_)));
+    CONTEXT.get().is_some_and(|ctx| ctx.input(pasted)) && has_files()
 }
 
 fn put(files: Option<Files>, formats: Formats) {
     let mut state = state();
     state.generation = state.generation.wrapping_add(1);
+    state.text = match formats.get(TEXT[0]) {
+        Some(text) => Text::Own(String::from_utf8_lossy(text).into_owned()),
+        None => Text::None,
+    };
     store(&mut state, files);
     drop(state);
     if let Some(backend) = BACKEND.get() {
@@ -236,6 +257,29 @@ fn put(files: Option<Files>, formats: Formats) {
 pub fn clipboard_set(paths: &[PathBuf], cut: bool) -> bool {
     put(Some((paths.to_vec(), cut)), Formats::new(paths, cut));
     true
+}
+
+/// 剪貼簿裡的文字；可能要等其他程式回應。
+pub(super) fn text() -> Option<String> {
+    let text = state().text.clone();
+    match text {
+        Text::None => None,
+        Text::Own(text) => Some(text),
+        Text::Remote(source) => {
+            let formats = source.formats();
+            let name = TEXT
+                .iter()
+                .find(|name| formats.iter().any(|f| f == *name))?;
+            let text = source.read(name)?;
+            Some(String::from_utf8_lossy(&text).into_owned())
+        }
+    }
+}
+
+pub(super) fn set_text(text: String) {
+    if !text.is_empty() {
+        put(None, Formats::text(&text));
+    }
 }
 
 pub fn clipboard_clear() {

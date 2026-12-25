@@ -14,6 +14,7 @@
 | Settings | `serde` + `ron` |
 | Windows integration | `windows` crate |
 | macOS integration | the `objc2` crates (AppKit, Foundation, Quick Look) |
+| Linux integration | `wayland-client`, `x11rb`, `zbus` |
 
 ## Modules
 
@@ -145,7 +146,7 @@ The rows for the menu, file operations and dragging describe Windows. On macOS:
 
 ## Linux notes
 
-Drag and drop is not implemented yet. Some features rely on external programs; if one is not installed, only that feature is lost.
+Some features rely on external programs; if one is not installed, only that feature is lost.
 
 | File (`platform/linux/`) | Contents |
 |---|---|
@@ -153,8 +154,12 @@ Drag and drop is not implemented yet. Some features rely on external programs; i
 | `trash.rs` | Moving to the Trash |
 | `thumbnail.rs` | Thumbnails and preview images |
 | `dialogs.rs` | Questions, errors and progress, drawn inside mfm |
-| `clipboard.rs` | File clipboard formats and current contents |
-| `wayland.rs`, `x11.rs` | Clipboards of the two window systems |
+| `clipboard.rs` | Clipboard formats and current contents |
+| `dragdrop.rs` | Drag and drop shared by both window systems |
+| `wayland.rs` | Clipboard and drag and drop on Wayland |
+| `x11.rs`, `xdnd.rs` | Clipboard, and drag and drop, on X11 |
+| `plugin.rs` | egui plugin: copying and pasting text, and the input fixes drag and drop needs |
+| `text.rs` | Text files in Big5 and other legacy encodings |
 | `context_menu.rs` | Context menu, drawn inside mfm |
 | `launch.rs` | Opening files, finding suitable applications, calling the system file manager and terminal |
 | `archive.rs` | The `zip` command for compressing; the flow is in `platform/compress.rs`, shared with macOS |
@@ -176,6 +181,17 @@ Drag and drop is not implemented yet. Some features rely on external programs; i
   - Wayland only lets the focused connection use the clipboard, so mfm shares winit's connection and queues events separately. `platform::shutdown` must stop the background thread before the connection closes.
   - On X11 mfm opens its own connection and learns about changes through XFixes.
   - Contents are read in the background as soon as they change; pasting waits at most 2 seconds.
+- **Text clipboard**: eframe's `clipboard` feature is off and `plugin.rs` takes over. That feature creates a second Wayland data device, and GNOME sends drag events to only one device per connection, so drags would work only some of the time. As a result there is no middle-click paste.
+- **Drag and drop**: as a source mfm never deletes files; whoever receives the drop does the moving.
+
+  | | Wayland | X11 |
+  |---|---|---|
+  | Dragging out | `wl_data_device.start_drag`; the system takes over the pointer, so a button release is sent to egui afterwards | winit holds the pointer, so mfm polls its position and notifies the window below it through XDND |
+  | Dragging in | Received directly; the file list is read in the background and the drag is accepted until it arrives | winit receives the files, mfm looks up the pointer position and handles them |
+  | Move or copy | Chosen by the system from the keys held; mfm supplies the default | Chosen by mfm from the keys held |
+
+  On X11, `XdndProxy` cannot redirect the messages to a window of mfm's own: GTK 4 ignores it from the second message on.
+- **Legacy encodings**: Linux has no system code page, so the interface language decides. Traditional Chinese tries Big5, then GB18030; the rules are the same as on macOS.
 - **Context menu**: Linux has no file menu common to all desktops, so it is drawn with egui.
 
   | Item | How |
@@ -202,7 +218,7 @@ Drag and drop is not implemented yet. Some features rely on external programs; i
 
 ## Settings file
 
-`%APPDATA%\mfm\config\layout.ron` on Windows, `~/Library/Application Support/mfm/layout.ron` on macOS, saved every 5 seconds and on exit (temporary file, then rename).
+`%APPDATA%\mfm\config\layout.ron` on Windows, `~/Library/Application Support/mfm/layout.ron` on macOS, `~/.config/mfm/layout.ron` on Linux, saved every 5 seconds and on exit (temporary file, then rename).
 
 RON is used instead of JSON because the layout data contains infinite coordinates, which JSON cannot round-trip.
 

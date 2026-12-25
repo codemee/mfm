@@ -14,6 +14,7 @@
 | 設定保存 | `serde` + `ron` |
 | Windows 整合 | `windows` crate |
 | macOS 整合 | `objc2` 系列（AppKit、Foundation、Quick Look） |
+| Linux 整合 | `wayland-client`、`x11rb`、`zbus` |
 
 ## 模組
 
@@ -146,7 +147,7 @@ build.rs            Windows 內嵌圖示，macOS 內嵌 Info.plist
 
 ## Linux 整合要點
 
-拖放還沒有實作。有些功能由外部程式提供，沒有安裝時只少那一項。
+有些功能由外部程式提供，沒有安裝時只少那一項。
 
 | 檔案（`platform/linux/`） | 內容 |
 |---|---|
@@ -154,8 +155,12 @@ build.rs            Windows 內嵌圖示，macOS 內嵌 Info.plist
 | `trash.rs` | 移到垃圾桶 |
 | `thumbnail.rs` | 縮圖與預覽圖 |
 | `dialogs.rs` | 詢問、錯誤與進度，畫在 mfm 的介面裡 |
-| `clipboard.rs` | 檔案剪貼簿的格式與目前內容 |
-| `wayland.rs`、`x11.rs` | 兩種視窗系統的剪貼簿 |
+| `clipboard.rs` | 剪貼簿的格式與目前內容 |
+| `dragdrop.rs` | 兩種視窗系統共用的拖放 |
+| `wayland.rs` | Wayland 的剪貼簿與拖放 |
+| `x11.rs`、`xdnd.rs` | X11 的剪貼簿、拖放 |
+| `plugin.rs` | egui 外掛：文字的複製貼上，以及拖放需要的輸入調整 |
+| `text.rs` | Big5 等舊式編碼的文字檔 |
 | `context_menu.rs` | 右鍵功能表，畫在 mfm 的介面裡 |
 | `launch.rs` | 開啟檔案、找出適合的應用程式、呼叫系統的檔案管理員與終端機 |
 | `archive.rs` | 壓縮用的 `zip` 指令；流程在 `platform/compress.rs`，和 macOS 共用 |
@@ -177,6 +182,17 @@ build.rs            Windows 內嵌圖示，macOS 內嵌 Info.plist
   - Wayland 只讓取得焦點的連線使用剪貼簿，所以共用 winit 的連線，事件排在自己的佇列。連線關閉前要先呼叫 `platform::shutdown` 停下背景執行緒。
   - X11 另開一條連線，用 XFixes 得知內容改變。
   - 內容一改變就在背景讀好；貼上時最多等 2 秒。
+- **文字剪貼簿**：沒有啟用 eframe 的 `clipboard` 功能，改由 `plugin.rs` 接手。它會另建一個 Wayland 資料裝置，GNOME 每次只把拖放事件交給同一連線的其中一個，拖曳就會時好時壞。因此沒有滑鼠中鍵貼上。
+- **拖放**：mfm 作為來源時不刪除檔案，搬移由放下的一方完成。
+
+  | | Wayland | X11 |
+  |---|---|---|
+  | 拖出去 | `wl_data_device.start_drag`，之後的滑鼠事件由系統接手，要補送放開按鍵給 egui | 滑鼠由 winit 占用，定時查詢位置，依 XDND 通知滑鼠下的視窗 |
+  | 拖進來 | 自己接收；檔案清單在背景讀取，讀完前先接受 | winit 接收檔案，mfm 查詢滑鼠位置後處理 |
+  | 移動或複製 | 由系統依按鍵決定，mfm 提供預設的動作 | mfm 依按鍵決定 |
+
+  X11 不能用 `XdndProxy` 把訊息改送到自己的視窗：GTK 4 從第二個訊息起就忽略它。
+- **舊式編碼**：Linux 沒有系統字碼頁，依介面語言選擇，繁體中文先試 Big5、再試 GB18030，規則和 macOS 相同。
 - **右鍵功能表**：Linux 沒有各桌面共通的檔案功能表，由 egui 繪製。
 
   | 項目 | 做法 |
@@ -203,7 +219,7 @@ build.rs            Windows 內嵌圖示，macOS 內嵌 Info.plist
 
 ## 設定檔
 
-位置：Windows 為 `%APPDATA%\mfm\config\layout.ron`，macOS 為 `~/Library/Application Support/mfm/layout.ron`。每 5 秒與結束時保存，先寫暫存檔再改名。
+位置：Windows 為 `%APPDATA%\mfm\config\layout.ron`，macOS 為 `~/Library/Application Support/mfm/layout.ron`，Linux 為 `~/.config/mfm/layout.ron`。每 5 秒與結束時保存，先寫暫存檔再改名。
 
 使用 RON 而非 JSON，因為版面資料含有無限大的座標值，JSON 無法往返。
 

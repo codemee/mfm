@@ -1,18 +1,22 @@
-//! Linux 平台層。拖放尚未實作。
+//! Linux 平台層。
 
 mod archive;
 mod clipboard;
 mod context_menu;
 pub(super) mod copy;
 pub(super) mod dialogs;
+mod dragdrop;
 mod icons;
 mod launch;
 mod places;
+mod plugin;
+mod text;
 mod thumbnail;
 mod trash;
 mod wayland;
 mod x11;
 mod xdg;
+mod xdnd;
 
 use std::path::Path;
 
@@ -22,9 +26,11 @@ pub use clipboard::{
     take_paste_request,
 };
 pub use context_menu::ContextMenu;
+pub use dragdrop::start_drag;
 pub use icons::{file_icon, shell_info};
 pub use launch::open;
 pub use places::{drives, quick_access};
+pub use text::decode_ansi;
 pub use thumbnail::{content_thumbnail, is_online_only, large_icon, thumbnail};
 pub(super) use trash::trash;
 
@@ -61,10 +67,6 @@ pub fn is_folder(_path: &Path, meta: &std::fs::Metadata) -> bool {
 /// 寬、高與 RGBA 像素。
 pub type Pixels = (usize, usize, Vec<u8>);
 
-pub fn decode_ansi(bytes: &[u8]) -> Option<String> {
-    Some(String::from_utf8_lossy(bytes).into_owned())
-}
-
 /// 主視窗建立後呼叫一次。
 pub fn init(frame: &eframe::CreationContext<'_>, ctx: &eframe::egui::Context) {
     launch::init();
@@ -94,8 +96,6 @@ pub fn title_bar_double_clicked() -> bool {
 }
 
 pub fn apply_window_icon() {}
-
-pub fn start_drag(_paths: Vec<std::path::PathBuf>) {}
 
 /// 圖表（Mermaid）量字寬與繪字用的字型檔內容；`cjk` 取中文後備字型。
 pub fn diagram_font(cjk: bool) -> Option<Vec<u8>> {

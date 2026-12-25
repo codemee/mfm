@@ -1,9 +1,11 @@
-//! X11 的剪貼簿：自己開一條連線，用一個看不見的視窗提供與接收內容。
+//! X11 的剪貼簿（拖放在 `xdnd.rs`）：自己開一條連線，用一個看不見的視窗提供與接收內容。
 
 use std::os::fd::{AsFd, AsRawFd};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
+use eframe::egui::Pos2;
 use x11rb::connection::{Connection, RequestConnection};
 use x11rb::protocol::Event;
 use x11rb::protocol::xfixes::{ConnectionExt as _, SelectionEventMask};
@@ -16,27 +18,44 @@ use x11rb::wrapper::ConnectionExt as _;
 use x11rb::{CURRENT_TIME, NONE};
 
 use super::clipboard::{Backend, Formats, Source, TIMEOUT, selection_changed};
+use super::xdnd::Dnd;
+use crate::dnd::Keys;
 
-type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
 x11rb::atom_manager! {
-    Atoms: AtomsCookie {
+    pub Atoms: AtomsCookie {
         CLIPBOARD,
         TARGETS,
         INCR,
         ATOM,
         MFM_SELECTION,
+        XdndActionCopy,
+        XdndActionList,
+        XdndActionMove,
+        XdndAware,
+        XdndDrop,
+        XdndEnter,
+        XdndFinished,
+        XdndLeave,
+        XdndPosition,
+        XdndProxy,
+        XdndSelection,
+        XdndStatus,
+        XdndTypeList,
     }
 }
 
-struct Client {
-    connection: RustConnection,
-    window: Window,
-    atoms: Atoms,
+pub struct Client {
+    pub connection: RustConnection,
+    pub screen: usize,
+    pub root: Window,
+    pub window: Window,
+    pub atoms: Atoms,
 }
 
 impl Client {
-    fn new() -> Result<Self> {
+    pub fn new() -> Result<Self> {
         let (connection, screen) = x11rb::connect(None)?;
         let root = connection.setup().roots[screen].root;
         let window = connection.generate_id()?;
@@ -57,12 +76,14 @@ impl Client {
         connection.flush()?;
         Ok(Self {
             connection,
+            screen,
+            root,
             window,
             atoms,
         })
     }
 
-    fn atom(&self, name: &str) -> Result<Atom> {
+    pub fn atom(&self, name: &str) -> Result<Atom> {
         let cookie = self.connection.intern_atom(false, name.as_bytes())?;
         Ok(cookie.reply()?.atom)
     }
@@ -100,12 +121,12 @@ impl Client {
         Ok((reply.type_, reply.value))
     }
 
-    /// 向擁有剪貼簿的程式要一種格式的內容。
-    fn request(&self, target: Atom) -> Result<Vec<u8>> {
+    /// 向擁有 `selection` 的程式要一種格式的內容。
+    pub fn request(&self, selection: Atom, target: Atom) -> Result<Vec<u8>> {
         let property = self.atoms.MFM_SELECTION;
         self.connection.convert_selection(
             self.window,
-            self.atoms.CLIPBOARD,
+            selection,
             target,
             property,
             CURRENT_TIME,
@@ -150,10 +171,12 @@ impl Source for Remote {
     fn formats(&self) -> Vec<String> {
         let formats = || -> Result<Vec<String>> {
             let client = Client::new()?;
-            let targets = client.request(client.atoms.TARGETS)?;
+            let targets = client.request(client.atoms.CLIPBOARD, client.atoms.TARGETS)?;
             let atoms = targets
-                .chunks_exact(4)
-                .map(|b| u32::from_ne_bytes([b[0], b[1], b[2], b[3]]));
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|bytes| u32::from_ne_bytes(*bytes));
             let mut names = Vec::new();
             for atom in atoms {
                 if let Ok(reply) = client.connection.get_atom_name(atom)?.reply() {
@@ -167,16 +190,20 @@ impl Source for Remote {
 
     fn read(&self, format: &str) -> Option<Vec<u8>> {
         let client = Client::new().ok()?;
-        client.request(client.atom(format).ok()?).ok()
+        client
+            .request(client.atoms.CLIPBOARD, client.atom(format).ok()?)
+            .ok()
     }
 }
 
 pub struct Clipboard {
     client: Arc<Client>,
     offered: Arc<Mutex<Formats>>,
+    dnd: Arc<Dnd>,
 }
 
-pub fn start() -> Option<Clipboard> {
+/// `window` 是主視窗。
+pub fn start(window: Window) -> Option<Clipboard> {
     let client = Arc::new(Client::new().ok()?);
     let connection = &client.connection;
     connection.prefetch_maximum_request_bytes();
@@ -193,7 +220,9 @@ pub fn start() -> Option<Clipboard> {
         selection_changed(Some(Remote));
     }
     let offered = Arc::new(Mutex::new(Formats::default()));
+    let dnd = Dnd::new(client.clone(), window);
     let clipboard = Clipboard {
+        dnd: dnd.clone(),
         client: client.clone(),
         offered: offered.clone(),
     };
@@ -210,8 +239,16 @@ pub fn start() -> Option<Clipboard> {
                         selection_changed(Some(Remote));
                     }
                     Event::SelectionRequest(event) => {
-                        let formats = offered.lock().map(|f| f.clone()).unwrap_or_default();
+                        let dragging = event.selection == client.atoms.XdndSelection;
+                        let formats = if dragging {
+                            dnd.offered()
+                        } else {
+                            offered.lock().map(|f| f.clone()).unwrap_or_default()
+                        };
                         let _ = answer(&client, &formats, &event);
+                    }
+                    Event::ClientMessage(event) => {
+                        dnd.message(&event);
                     }
                     _ => {}
                 }
@@ -275,6 +312,14 @@ fn answer(client: &Client, formats: &Formats, event: &SelectionRequestEvent) -> 
 }
 
 impl Backend for Clipboard {
+    fn drag(&self, paths: Vec<PathBuf>) {
+        self.dnd.drag(paths);
+    }
+
+    fn pointer(&self) -> Option<(Pos2, Keys)> {
+        self.dnd.pointer().ok()
+    }
+
     fn offer(&self, formats: Formats) {
         let owner = if formats.is_empty() {
             NONE

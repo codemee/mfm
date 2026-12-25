@@ -60,7 +60,7 @@ pub fn file_uri(path: &Path) -> String {
 pub fn uri_path(uri: &str) -> Option<PathBuf> {
     let rest = uri.trim().strip_prefix("file://")?;
     // 可能帶有主機名稱：`file://localhost/…`
-    let bytes = rest[rest.find('/')?..].as_bytes();
+    let bytes = &rest.as_bytes()[rest.find('/')?..];
     let mut path = Vec::with_capacity(bytes.len());
     let mut i = 0;
     while i < bytes.len() {
