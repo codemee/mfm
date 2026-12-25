@@ -183,7 +183,7 @@ Drag the dividers in the details list to resize columns; double-click a divider 
 | `.tex` made of formulas only | Typeset formulas | Yes |
 | Diagram files (`.mmd`, `.mermaid`, `.dot`, `.gv`) | The diagram | Yes |
 | Image | Large view | |
-| Other text files | The first 64 KB (UTF-8, UTF-16, Big5), with syntax highlighting for code | |
+| Other text files | The first 64 KB (UTF-8, UTF-16, Big5), with syntax highlighting for code, including CSS and JavaScript inside HTML | |
 | Video, PDF, etc. | System thumbnail | |
 | Folder or several items | File count and total size, including subfolders | |
 
