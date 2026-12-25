@@ -1,8 +1,30 @@
-//! 尚未實作原生整合的平台。
+//! Linux 平台層。右鍵功能表、系統剪貼簿、拖放、圖示與縮圖尚未實作。
+
+mod clipboard;
+pub(super) mod copy;
+pub(super) mod dialogs;
+mod trash;
 
 use std::path::Path;
 
 use super::MenuTarget;
+
+pub use clipboard::{
+    clipboard_clear, clipboard_cut, clipboard_get, clipboard_sequence, clipboard_set,
+    take_paste_request,
+};
+pub use dialogs::{dialog_open, show_dialogs};
+pub(super) use trash::trash;
+
+/// 看起來像單一檔案的資料夾；Linux 沒有這種東西。
+pub(super) fn is_package(_path: &Path) -> bool {
+    false
+}
+
+/// macOS 的背景執行緒需要自動釋放池，這裡直接執行。
+pub(super) fn with_pool(work: impl FnOnce()) {
+    work();
+}
 
 pub fn is_hidden(name: &str, _meta: &std::fs::Metadata) -> bool {
     name.starts_with('.')
@@ -67,9 +89,11 @@ pub fn quick_access() -> Vec<std::path::PathBuf> {
     Vec::new()
 }
 
-type Done = Box<dyn FnOnce() + Send>;
-
-pub fn init<T>(_frame: &T, _ctx: &eframe::egui::Context) {}
+/// 主視窗建立後呼叫一次。
+pub fn init<T>(_frame: &T, ctx: &eframe::egui::Context) {
+    dialogs::init(ctx);
+    clipboard::init(ctx);
+}
 
 pub fn set_max_button(_rect: eframe::egui::Rect, _pixels_per_point: f32) {}
 
@@ -88,46 +112,5 @@ pub fn title_bar_double_clicked() -> bool {
 }
 
 pub fn apply_window_icon() {}
-
-pub fn take_paste_request() -> bool {
-    false
-}
-
-pub fn clipboard_set(_paths: &[std::path::PathBuf], _cut: bool) -> bool {
-    false
-}
-
-pub fn clipboard_get() -> Option<(Vec<std::path::PathBuf>, bool)> {
-    None
-}
-
-/// 「剪下」中的檔案。
-pub fn clipboard_cut() -> Vec<std::path::PathBuf> {
-    Vec::new()
-}
-
-pub fn clipboard_clear() {}
-
-pub fn clipboard_sequence() -> u32 {
-    0
-}
-
-pub fn delete(_paths: Vec<std::path::PathBuf>, _permanent: bool, done: Done) {
-    done();
-}
-
-pub fn transfer(
-    _paths: Vec<std::path::PathBuf>,
-    _folder: std::path::PathBuf,
-    _moving: bool,
-    done: Done,
-) {
-    done();
-}
-
-pub fn rename(path: std::path::PathBuf, name: String, done: Done) {
-    let _ = std::fs::rename(&path, path.with_file_name(name));
-    done();
-}
 
 pub fn start_drag(_paths: Vec<std::path::PathBuf>) {}

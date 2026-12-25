@@ -371,7 +371,7 @@ const ENGLISH: &[(&str, &str)] = &[
     ("正在壓縮", "Compressing"),
     ("無法壓縮", "Cannot compress"),
     ("無法新增資料夾", "Cannot create the folder"),
-    // macOS 的檔案操作
+    // macOS 與 Linux 的檔案操作
     ("無法打開「{name}」", "Cannot open “{name}”"),
     (
         "沒有可以打開它的應用程式，或檔案已經不存在。",
@@ -524,12 +524,16 @@ mod tests {
             include_str!("sidebar.rs"),
             include_str!("views/details.rs"),
             include_str!("views/pathbar.rs"),
+            include_str!("platform/fileops.rs"),
+            include_str!("platform/linux/copy.rs"),
+            include_str!("platform/linux/dialogs.rs"),
+            include_str!("platform/linux/trash.rs"),
+            include_str!("platform/transfer.rs"),
             include_str!("platform/macos/compress.rs"),
             include_str!("platform/macos/context_menu.rs"),
             include_str!("platform/macos/dialogs.rs"),
             include_str!("platform/macos/fileops.rs"),
             include_str!("platform/macos/mod.rs"),
-            include_str!("platform/macos/transfer.rs"),
         ];
         let missing: Vec<String> = sources
             .iter()

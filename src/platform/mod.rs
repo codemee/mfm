@@ -21,12 +21,34 @@ pub use self::windows::*;
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(target_os = "macos")]
+use self::macos as native;
+#[cfg(target_os = "macos")]
 pub use self::macos::*;
 
-#[cfg(not(any(windows, target_os = "macos")))]
-mod other;
-#[cfg(not(any(windows, target_os = "macos")))]
-pub use self::other::*;
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "linux")]
+use self::linux as native;
+#[cfg(target_os = "linux")]
+pub use self::linux::*;
+
+// macOS 與 Linux 共用的檔案操作；各系統不同的部分由 `native` 提供。
+#[cfg(not(windows))]
+mod fileops;
+#[cfg(not(windows))]
+mod transfer;
+#[cfg(not(windows))]
+pub use self::fileops::{delete, rename, transfer};
+
+/// 在介面裡繪製對話框；只有 Linux 需要，其他系統用自己的視窗。
+#[cfg(not(target_os = "linux"))]
+pub fn show_dialogs(_ctx: &eframe::egui::Context) {}
+
+/// 介面裡有對話框等著回答，這時不處理快捷鍵。
+#[cfg(not(target_os = "linux"))]
+pub fn dialog_open() -> bool {
+    false
+}
 
 /// 用系統預設程式開啟網址（Windows 的版本在 `windows` 模組）。
 #[cfg(not(windows))]

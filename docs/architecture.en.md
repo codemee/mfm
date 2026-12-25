@@ -39,8 +39,10 @@ src/
    ├─ windows/      context menu, file operations, clipboard, drag and drop, icons,
    │                Quick access, window behavior for the custom title bar
    ├─ macos/        the same interface implemented for macOS (see below)
-   ├─ keys.rs       shortcuts and their labels on each platform
-   └─ other.rs      placeholders for other platforms
+   ├─ linux/        Linux implementation (in progress, see below)
+   ├─ transfer.rs, fileops.rs
+   │                copy, move, delete and rename shared by macOS and Linux
+   └─ keys.rs       shortcuts and their labels on each platform
 assets/             application icon and its generator (`uv run assets/make_icon.py`)
 build.rs            embeds the icon on Windows and Info.plist on macOS
 ```
@@ -121,7 +123,7 @@ The rows for the menu, file operations and dragging describe Windows. On macOS:
 | File (`platform/macos/`) | Contents |
 |---|---|
 | `main_loop.rs` | Queues work on the main thread |
-| `transfer.rs`, `fileops.rs` | Core of copy, move and delete, and the layer that runs it in the background and asks questions |
+| `copy.rs`, `fileops.rs` | Copying a single file, plus the Trash and new folders; the core is in `platform/transfer.rs` and `platform/fileops.rs`, shared with Linux |
 | `compress.rs` | Zip archives |
 | `dialogs.rs` | Questions, errors and the progress window |
 | `clipboard.rs`, `dragdrop.rs` | Clipboard, drag and drop |
@@ -140,6 +142,21 @@ The rows for the menu, file operations and dragging describe Windows. On macOS:
 - **Thumbnails**: `QLThumbnailGenerator` is asked for content thumbnails only; on failure the file icon is used and the error code goes to stderr.
 - **Same drive**: compares device numbers. If they cannot be read, the drives count as different, which means copy.
 - **System folder names**: the embedded `Info.plist` sets `CFBundleAllowMixedLocalizations`, so names such as Downloads follow the system language.
+
+## Linux notes
+
+In progress. The context menu, a clipboard shared with other programs, drag and drop, icons and thumbnails are not implemented yet.
+
+| File (`platform/linux/`) | Contents |
+|---|---|
+| `copy.rs` | Copying a single file, and renaming without overwriting |
+| `trash.rs` | Moving to the Trash |
+| `dialogs.rs` | Questions, errors and progress, drawn inside mfm |
+| `clipboard.rs` | File clipboard that only works inside mfm |
+
+- **File operations**: same flow as macOS, with `renameat2` and `RENAME_NOREPLACE` for renaming. Blocks are shared on btrfs and XFS, and sparse files stay sparse. Permissions, times and extended attributes are kept where the target disk can store them.
+- **Trash**: follows the freedesktop.org Trash specification, shared with the GNOME and KDE file managers. Contents never move across disks; where a disk cannot have a Trash, items are deleted permanently only after confirmation.
+- **Clipboard**: copying or cutting also puts the paths on the system clipboard as text. Pasting compares that text; if it differs, something else was copied since and the old files are not pasted.
 
 ## Settings file
 

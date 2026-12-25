@@ -6,7 +6,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
-use super::transfer::{Progress, rename_exclusive, temporary, unique};
+use super::copy::rename_exclusive;
+use super::transfer::{Progress, temporary, unique};
 use crate::i18n::t;
 
 fn command(paths: &[PathBuf], folder: &Path, output: &Path) -> Command {

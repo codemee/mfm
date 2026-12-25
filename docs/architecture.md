@@ -40,8 +40,10 @@ src/
    ├─ windows/      右鍵功能表、檔案操作、剪貼簿、拖放、圖示與縮圖、
    │                快速存取、自繪標題列的視窗行為
    ├─ macos/        同一組介面的 macOS 實作（見下方）
-   ├─ keys.rs       各平台的快捷鍵與提示文字
-   └─ other.rs      其他平台的暫時實作
+   ├─ linux/        Linux 實作（進行中，見下方）
+   ├─ transfer.rs、fileops.rs
+   │                macOS 與 Linux 共用的複製、移動、刪除與改名
+   └─ keys.rs       各平台的快捷鍵與提示文字
 assets/             應用程式圖示與產生腳本（`uv run assets/make_icon.py`）
 build.rs            Windows 內嵌圖示，macOS 內嵌 Info.plist
 ```
@@ -122,7 +124,7 @@ build.rs            Windows 內嵌圖示，macOS 內嵌 Info.plist
 | 檔案（`platform/macos/`） | 內容 |
 |---|---|
 | `main_loop.rs` | 把工作排到主執行緒 |
-| `transfer.rs`、`fileops.rs` | 複製、移動、刪除的核心，與背景執行、詢問的外層 |
+| `copy.rs`、`fileops.rs` | 複製單一檔案，以及垃圾桶與新增資料夾；核心在 `platform/transfer.rs` 與 `platform/fileops.rs`，和 Linux 共用 |
 | `compress.rs` | 壓縮成 zip |
 | `dialogs.rs` | 詢問、錯誤與進度視窗 |
 | `clipboard.rs`、`dragdrop.rs` | 剪貼簿與拖放 |
@@ -141,6 +143,21 @@ build.rs            Windows 內嵌圖示，macOS 內嵌 Info.plist
 - **縮圖**：`QLThumbnailGenerator` 只要求內容縮圖，失敗時改用檔案圖示，並把錯誤代碼寫到 stderr。
 - **同一磁碟**：比較裝置編號；查不到時當成不同磁碟，也就是複製。
 - **系統資料夾名稱**：執行檔內嵌的 `Info.plist` 設定 `CFBundleAllowMixedLocalizations`，「下載項目」等名稱才會依系統語言顯示。
+
+## Linux 整合要點
+
+開發中。右鍵功能表、和其他程式互通的剪貼簿、拖放、圖示與縮圖都還沒有實作。
+
+| 檔案（`platform/linux/`） | 內容 |
+|---|---|
+| `copy.rs` | 複製單一檔案，以及不覆蓋的改名 |
+| `trash.rs` | 移到垃圾桶 |
+| `dialogs.rs` | 詢問、錯誤與進度，畫在 mfm 的介面裡 |
+| `clipboard.rs` | 只在 mfm 裡有效的檔案剪貼簿 |
+
+- **檔案操作**：流程和 macOS 相同，改名用 `renameat2` 的 `RENAME_NOREPLACE`。btrfs、XFS 上直接共用區塊，稀疏檔案複製後仍是稀疏的。權限、時間與延伸屬性盡量保留，目標磁碟存不下時略過。
+- **垃圾桶**：依照 freedesktop.org 的 Trash 規格，和 GNOME、KDE 的檔案管理員共用。不跨磁碟搬動內容；磁碟上不能建立垃圾桶時，確認後才永久刪除。
+- **剪貼簿**：複製或剪下時，同時把路徑以文字放進系統剪貼簿。貼上時比對文字，不同就表示之後複製過別的東西，不會貼出舊的檔案。
 
 ## 設定檔
 

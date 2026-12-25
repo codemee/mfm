@@ -844,6 +844,9 @@ impl App {
     fn shortcuts(&mut self, ctx: &egui::Context) {
         // 一律取走，避免在輸入框裡貼上之後又貼一次檔案
         let paste = platform::take_paste_request();
+        if platform::dialog_open() {
+            return;
+        }
         if self.settings_open && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
             self.settings_open = false;
             return;
@@ -1355,6 +1358,7 @@ impl eframe::App for App {
             }
         }
         self.settings_area(&ctx);
+        platform::show_dialogs(&ctx);
         // 放大中的窗格頁籤全關掉時，還原版面並移除該窗格
         if self.zoom.is_some() && self.dock.iter_all_tabs().next().is_none() {
             self.unzoom();
