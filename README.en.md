@@ -108,9 +108,26 @@ The title bar doubles as the toolbar. Drag an empty spot to move the window; dou
 | Resize panes | Drag the separator |
 | Zoom a pane / restore | Double-click its tab |
 
-- Right-click a tab to add to favorites, duplicate, split right or down, zoom, or close.
+- Right-click a tab to color it, add to favorites, duplicate, split right or down, zoom, or close.
 - The active pane has an outline; keyboard shortcuts act on it.
 - Layout, tabs and window size are saved and restored.
+
+### Grouping tabs by color
+
+Give tabs in different panes the same color, then show just that group.
+
+| To | Do this |
+|---|---|
+| Color a tab | Right-click the tab and pick one of 7 colors |
+| Remove the color | Right-click the tab and press × next to the colors |
+| Show only one color | Click that color's dot on the toolbar, or use the tab's context menu |
+| Show only uncolored tabs | Click the hollow dot on the toolbar |
+| Show all tabs again | Click the dot again, or press × next to the dots |
+
+- The dot before a tab's name is its color; the toolbar lists only the colors in use.
+- While filtering, panes without a matching tab are tucked away; the layout comes back unchanged.
+- Tabs opened while filtering get the same color. Tabs cannot be dragged while filtering.
+- Colors are saved; mfm always starts with all tabs shown.
 
 ## Browsing
 
@@ -169,6 +186,7 @@ Drag the dividers in the details list to resize columns; double-click a divider 
 | Show a folder in the active pane | Click it |
 | Open in a new tab | `Ctrl`+click, middle-click, or the context menu |
 | Expand the folder tree | Click the arrow or double-click |
+| Collapse or expand Quick access or Favorites | Click the section title |
 | Add a favorite | Drag a folder onto Favorites, press `Ctrl+D`, or use the context menu |
 | Reorder or remove favorites | Right-click the favorite |
 
@@ -309,7 +327,7 @@ Finder's menu cannot be embedded in other programs, so mfm provides similar entr
 
 ### Drag and drop
 
-Drop onto another pane, a folder, a tab, the path bar or the sidebar, or drag to and from File Explorer, Finder and other programs.
+Drop onto another pane, a folder, a tab, the path bar or the sidebar, or drag to and from File Explorer, Finder and other programs. Pause over a tab while dragging to switch to it, then drop into a folder inside.
 
 | Situation | Result |
 |---|---|

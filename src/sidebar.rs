@@ -16,6 +16,7 @@ use crate::platform::{self, Shortcut};
 use crate::views::{self, Action, Icons};
 
 const ROW_HEIGHT: f32 = 24.0;
+const HEADER_HEIGHT: f32 = 22.0;
 const INDENT: f32 = 14.0;
 /// 磁碟清單與展開中的資料夾多久重讀一次。
 const REFRESH: Duration = Duration::from_secs(5);
@@ -57,6 +58,9 @@ struct Response {
 
 pub struct Sidebar {
     pub favorites: Vec<PathBuf>,
+    /// 「快速存取」與「最愛」是否展開。
+    pub quick_open: bool,
+    pub favorites_open: bool,
     drives: Vec<PathBuf>,
     drives_loading: Option<Receiver<Vec<PathBuf>>>,
     drives_loaded_at: Option<Instant>,
@@ -99,9 +103,11 @@ fn fallback_name(path: &Path) -> String {
 }
 
 impl Sidebar {
-    pub fn new(favorites: Option<Vec<PathBuf>>) -> Self {
+    pub fn new(favorites: Option<Vec<PathBuf>>, quick_open: bool, favorites_open: bool) -> Self {
         Self {
             favorites: favorites.unwrap_or_else(default_favorites),
+            quick_open,
+            favorites_open,
             drives: Vec::new(),
             drives_loading: None,
             drives_loaded_at: None,
@@ -117,6 +123,8 @@ impl Sidebar {
     }
 
     pub fn add_favorite(&mut self, path: PathBuf) {
+        // 收合時也要看得到加入的結果
+        self.favorites_open = true;
         if !self.favorites.contains(&path) {
             self.favorites.push(path);
         }
@@ -230,23 +238,27 @@ impl Sidebar {
             .auto_shrink(false)
             .show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 1.0;
-                ui.weak(t("快速存取"));
-                self.quick_rows(ui, current, icons, actions, zones);
+                section_header(ui, t("快速存取"), &mut self.quick_open);
+                if self.quick_open {
+                    self.quick_rows(ui, current, icons, actions, zones);
+                }
                 ui.add_space(8.0);
                 // 標題、清單下方的提示列都可以放資料夾進來；清單中的列仍然是搬移目標
-                let title = ui.weak(t("最愛"));
+                let title = section_header(ui, t("最愛"), &mut self.favorites_open);
                 zones.push(Zone::favorites(title.rect.intersect(ui.clip_rect())));
-                self.favorite_rows(ui, current, icons, actions, zones);
-                let hint = ui.add_sized(
-                    vec2(ui.available_width(), ROW_HEIGHT),
-                    egui::Label::new(
-                        egui::RichText::new(t("＋ 拖曳資料夾到此加入"))
-                            .weak()
-                            .small(),
-                    )
-                    .truncate(),
-                );
-                zones.push(Zone::favorites(hint.rect.intersect(ui.clip_rect())));
+                if self.favorites_open {
+                    self.favorite_rows(ui, current, icons, actions, zones);
+                    let hint = ui.add_sized(
+                        vec2(ui.available_width(), ROW_HEIGHT),
+                        egui::Label::new(
+                            egui::RichText::new(t("＋ 拖曳資料夾到此加入"))
+                                .weak()
+                                .small(),
+                        )
+                        .truncate(),
+                    );
+                    zones.push(Zone::favorites(hint.rect.intersect(ui.clip_rect())));
+                }
                 ui.add_space(8.0);
                 ui.weak(t("本機"));
                 for drive in self.drives.clone() {
@@ -463,6 +475,40 @@ impl Sidebar {
     }
 }
 
+/// 可收合區塊的標題，點一下展開或收合。
+fn section_header(ui: &mut Ui, title: &str, open: &mut bool) -> egui::Response {
+    let size = vec2(ui.available_width(), HEADER_HEIGHT);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    if response.clicked() {
+        *open = !*open;
+    }
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(egui::Role::Button, ui.is_enabled(), *open, title)
+    });
+    if ui.is_rect_visible(rect) {
+        let hovered = response.hovered() || response.has_focus();
+        let visuals = ui.visuals();
+        if hovered {
+            let fill = visuals.widgets.hovered.weak_bg_fill;
+            ui.painter().rect_filled(rect, CornerRadius::same(5), fill);
+        }
+        let color = if hovered {
+            visuals.text_color()
+        } else {
+            visuals.weak_text_color()
+        };
+        let text = ui.painter().text(
+            rect.left_center(),
+            egui::Align2::LEFT_CENTER,
+            title,
+            TextStyle::Body.resolve(ui.style()),
+            color,
+        );
+        arrow(ui, pos2(text.max.x + 12.0, rect.center().y), *open);
+    }
+    response.on_hover_text(if *open { t("收合") } else { t("展開") })
+}
+
 fn arrow(ui: &Ui, center: Pos2, expanded: bool) {
     let points = if expanded {
         [vec2(-4.0, -2.0), vec2(0.0, 2.0), vec2(4.0, -2.0)]
@@ -569,4 +615,50 @@ fn show_row(
             menu(ui);
         });
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use eframe::egui::{Event, Modifiers, PointerButton, RawInput};
+
+    use super::*;
+
+    #[test]
+    fn clicking_a_header_collapses_the_section() {
+        let ctx = egui::Context::default();
+        let mut open = true;
+        let pos = pos2(20.0, 20.0);
+        let button = |pressed| Event::PointerButton {
+            pos,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        for (events, expected) in [
+            (vec![], true),
+            (vec![Event::PointerMoved(pos), button(true)], true),
+            (vec![button(false)], false),
+            (vec![button(true)], false),
+            (vec![button(false)], true),
+        ] {
+            let input = RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(200.0, 100.0))),
+                events,
+                ..Default::default()
+            };
+            let mut output = ctx.run_ui(input, |ui| {
+                ui.add_space(10.0);
+                section_header(ui, "最愛", &mut open);
+            });
+            output.textures_delta.clear();
+            assert_eq!(open, expected);
+        }
+    }
+
+    #[test]
+    fn adding_a_favorite_expands_the_section() {
+        let mut sidebar = Sidebar::new(Some(Vec::new()), true, false);
+        sidebar.add_favorite("a".into());
+        assert!(sidebar.favorites_open);
+    }
 }
