@@ -14,14 +14,16 @@ A desktop replacement for File Explorer, Finder and the Linux Files app: split p
 
 ### Download
 
-Get the latest zip from [Releases](https://github.com/codemee/mfm/releases):
+Get the latest version from [Releases](https://github.com/codemee/mfm/releases):
 
 | System | File |
 |---|---|
 | Windows (x64) | `mfm-VERSION-windows-x64.zip` |
 | macOS (Apple silicon) | `mfm-VERSION-macos-arm64.zip` |
+| Linux (x64) | `mfm-VERSION-linux-x64.tar.gz` |
+| Linux (ARM64) | `mfm-VERSION-linux-arm64.tar.gz` |
 
-The binaries are **not** signed by a registered developer, so the system cannot confirm who published them and blocks the first launch. Make sure the file came from the page above, then allow it as follows.
+The Windows and macOS binaries are **not** signed by a registered developer, so the system cannot confirm who published them and blocks the first launch. Make sure the file came from the page above, then allow it as follows.
 
 **Windows**
 
@@ -38,6 +40,24 @@ The binaries are **not** signed by a registered developer, so the system cannot 
 
 You may have to repeat this after each update.
 
+**Linux**
+
+Requires Ubuntu 24.04, or another distribution with glibc 2.39 or later. Extract the archive and run `mfm` inside it:
+
+```bash
+tar -xzf mfm-VERSION-linux-arm64.tar.gz
+./mfm-VERSION-linux-arm64/mfm
+```
+
+To add it to the application menu, run this in the extracted folder:
+
+```bash
+install -Dm755 mfm ~/.local/bin/mfm
+install -Dm644 mfm.png ~/.local/share/icons/hicolor/256x256/apps/mfm.png
+install -Dm644 mfm.desktop ~/.local/share/applications/mfm.desktop
+sed -i "s|^Exec=mfm|Exec=$HOME/.local/bin/mfm|" ~/.local/share/applications/mfm.desktop
+```
+
 To check a download, compare the output of these commands with `SHA256SUMS.txt` on the same page:
 
 ```powershell
@@ -45,7 +65,8 @@ Get-FileHash .\mfm-VERSION-windows-x64.zip
 ```
 
 ```bash
-shasum -a 256 mfm-VERSION-macos-arm64.zip
+shasum -a 256 mfm-VERSION-macos-arm64.zip    # macOS
+sha256sum mfm-VERSION-linux-arm64.tar.gz       # Linux
 ```
 
 ### Build from source
@@ -203,7 +224,7 @@ Drag the dividers in the details list to resize columns; double-click a divider 
 
 | Section | Contents |
 |---|---|
-| Quick access | The folders in File Explorer's Quick access or Finder's sidebar |
+| Quick access | The folders in File Explorer's Quick access or Finder's sidebar; on Linux, the common user folders and the bookmarks in Files |
 | Favorites | Folders you pick |
 | This PC | Drives and the folder tree |
 
@@ -228,7 +249,7 @@ Drag the dividers in the details list to resize columns; double-click a divider 
 | Diagram files (`.mmd`, `.mermaid`, `.dot`, `.gv`) | The diagram | Yes |
 | Image | Large view | |
 | Other text files | The first 64 KB (UTF-8, UTF-16, Big5), with syntax highlighting for code, including CSS and JavaScript inside HTML | |
-| Video, PDF, etc. | System thumbnail | |
+| Video, PDF, Office documents, etc. | System thumbnail; on Linux, LibreOffice renders the first page of Office documents | |
 | Folder or several items | File count and total size, including subfolders | |
 
 - "Source" at the top right switches between the formatted view and the file's text.
@@ -380,6 +401,7 @@ Drop onto another pane, a folder, a tab, the path bar or the sidebar, or drag to
 - macOS: cutting in mfm and pasting in Finder copies the files and leaves the originals; pasting in mfm moves them.
 - macOS: the context menu has no Finder tags or third-party Finder extensions.
 - Linux: when you drag from mfm to Files, Files decides what happens, usually a copy; dragging into mfm follows the table above.
+- Linux: middle-click does not paste text.
 - Linux: the sidebar lists mounted drives only, and a new system icon theme shows up after restarting mfm.
 - No recursive search, and no browsing of FTP or archive contents.
 

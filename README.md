@@ -14,14 +14,16 @@
 
 ### 下載執行檔
 
-到 [Releases](https://github.com/codemee/mfm/releases) 下載最新版的 zip：
+到 [Releases](https://github.com/codemee/mfm/releases) 下載最新版：
 
 | 系統 | 檔案 |
 |---|---|
 | Windows（x64） | `mfm-版本-windows-x64.zip` |
 | macOS（Apple 晶片） | `mfm-版本-macos-arm64.zip` |
+| Linux（x64） | `mfm-版本-linux-x64.tar.gz` |
+| Linux（ARM64） | `mfm-版本-linux-arm64.tar.gz` |
 
-執行檔**沒有**開發者簽章，系統無法確認發行者，第一次開啟時會被擋下。確定檔案是從上面的頁面下載的，再依下列步驟放行。
+Windows 與 macOS 的執行檔**沒有**開發者簽章，系統無法確認發行者，第一次開啟時會被擋下。確定檔案是從上面的頁面下載的，再依下列步驟放行。
 
 **Windows**
 
@@ -38,6 +40,24 @@
 
 每次更新版本都可能要重做一次。
 
+**Linux**
+
+需要 Ubuntu 24.04 或 glibc 2.39 以上的版本。解壓縮後執行裡面的 `mfm`：
+
+```bash
+tar -xzf mfm-版本-linux-arm64.tar.gz
+./mfm-版本-linux-arm64/mfm
+```
+
+要加到應用程式選單，在解壓縮的資料夾裡執行：
+
+```bash
+install -Dm755 mfm ~/.local/bin/mfm
+install -Dm644 mfm.png ~/.local/share/icons/hicolor/256x256/apps/mfm.png
+install -Dm644 mfm.desktop ~/.local/share/applications/mfm.desktop
+sed -i "s|^Exec=mfm|Exec=$HOME/.local/bin/mfm|" ~/.local/share/applications/mfm.desktop
+```
+
 要核對下載的檔案，把下列指令的結果與同一頁的 `SHA256SUMS.txt` 比對：
 
 ```powershell
@@ -45,7 +65,8 @@ Get-FileHash .\mfm-版本-windows-x64.zip
 ```
 
 ```bash
-shasum -a 256 mfm-版本-macos-arm64.zip
+shasum -a 256 mfm-版本-macos-arm64.zip    # macOS
+sha256sum mfm-版本-linux-arm64.tar.gz       # Linux
 ```
 
 ### 自行編譯
@@ -203,7 +224,7 @@ shasum -a 256 mfm-版本-macos-arm64.zip
 
 | 區塊 | 內容 |
 |---|---|
-| 快速存取 | 檔案總管的「快速存取」或 Finder 側邊欄的資料夾 |
+| 快速存取 | 檔案總管的「快速存取」、Finder 側邊欄的資料夾，或 Linux 的常用資料夾與「檔案」的書籤 |
 | 最愛 | 自己挑的資料夾 |
 | 本機 | 磁碟與資料夾樹 |
 
@@ -228,7 +249,7 @@ shasum -a 256 mfm-版本-macos-arm64.zip
 | 圖表檔（`.mmd`、`.mermaid`、`.dot`、`.gv`） | 圖表 | 有 |
 | 圖片 | 大圖 | |
 | 其他文字檔 | 前 64 KB 的內容（支援 UTF-8、UTF-16、Big5），程式碼有語法上色，包括 HTML 裡的 CSS 與 JavaScript | |
-| 影片、PDF 等 | 系統縮圖 | |
+| 影片、PDF、Office 文件等 | 系統縮圖；Linux 的 Office 文件由 LibreOffice 產生第一頁 | |
 | 資料夾、多個項目 | 檔案數量與大小合計（含子資料夾） | |
 
 - 右上角的「原始碼」在排版結果和原始內容之間切換。
@@ -380,6 +401,7 @@ Finder 的功能表無法嵌入其他程式，mfm 提供相近的項目。`Contr
 - macOS：在 mfm 剪下、到 Finder 貼上時是複製，原檔會留著；在 mfm 裡貼上才會搬移。
 - macOS：右鍵功能表沒有 Finder 的標籤顏色與第三方 Finder 延伸功能。
 - Linux：從 mfm 拖到「檔案」時，由「檔案」決定，通常是複製；拖進 mfm 則依上表。
+- Linux：不能用滑鼠中鍵貼上文字。
 - Linux：側邊欄只列出已經掛載的磁碟；更換系統的圖示主題後，重新開啟 mfm 才會更新。
 - 沒有遞迴搜尋，也不能瀏覽 FTP 或壓縮檔內容。
 

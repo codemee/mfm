@@ -41,10 +41,11 @@ src/
    │                Quick access, window behavior for the custom title bar
    ├─ macos/        the same interface implemented for macOS (see below)
    ├─ linux/        Linux implementation (see below)
-   ├─ transfer.rs, fileops.rs
-   │                copy, move, delete and rename shared by macOS and Linux
+   ├─ transfer.rs, fileops.rs, compress.rs
+   │                copy, move, delete, rename and compress shared by macOS and Linux
    └─ keys.rs       shortcuts and their labels on each platform
-assets/             application icon and its generator (`uv run assets/make_icon.py`)
+assets/             application icon and its generator (`uv run assets/make_icon.py`),
+                    macOS bundling script, Linux menu entry
 build.rs            embeds the icon on Windows and Info.plist on macOS
 ```
 
@@ -125,7 +126,7 @@ The rows for the menu, file operations and dragging describe Windows. On macOS:
 |---|---|
 | `main_loop.rs` | Queues work on the main thread |
 | `copy.rs`, `fileops.rs` | Copying a single file, plus the Trash and new folders; the core is in `platform/transfer.rs` and `platform/fileops.rs`, shared with Linux |
-| `compress.rs` | Zip archives |
+| `archive.rs` | The `ditto` and `tar` commands for compressing; the flow is in `platform/compress.rs`, shared with Linux |
 | `dialogs.rs` | Questions, errors and the progress window |
 | `clipboard.rs`, `dragdrop.rs` | Clipboard, drag and drop |
 | `context_menu.rs`, `responder.rs` | Context menu, and the responder-chain object that Services and Quick Look need |
@@ -241,7 +242,7 @@ cargo clippy --all-targets --target x86_64-pc-windows-msvc
 
 ## Releasing
 
-`.github/workflows/release.yml` builds the Windows (x64) and macOS (Apple silicon) binaries:
+`.github/workflows/release.yml` builds the Windows (x64), macOS (Apple silicon) and Linux (x64, ARM64) binaries:
 
 - Pushing a version tag builds them and publishes a GitHub release. The tag must be `v` plus the version in `Cargo.toml`, or the run stops.
 - Pull requests (when they touch build-related files) and manual runs only build; the files are in that run's artifacts.
@@ -252,9 +253,9 @@ git tag v0.1.0
 git push origin v0.1.0
 ```
 
-`assets/bundle_macos.sh` packs the macOS build into `mfm.app` with an ad-hoc signature only and no notarization; the Windows build is unsigned.
+`assets/bundle_macos.sh` packs the macOS build into `mfm.app` with an ad-hoc signature only and no notarization; the Windows build is unsigned. The Linux builds are made on Ubuntu 24.04 and therefore need glibc 2.39 or later.
 
 ## Syntax and scheme files
 
 - Location: `syntax` and `themes` in mfm's settings folder.
-- Order: mfm's folders first, then FEditor's (`%APPDATA%\feditor\` on Windows, `~/Library/Application Support/feditor/` on macOS).
+- Order: mfm's folders first, then FEditor's (`%APPDATA%\feditor\` on Windows, `~/Library/Application Support/feditor/` on macOS, `~/.config/feditor/` on Linux).
