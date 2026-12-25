@@ -20,9 +20,9 @@ use objc2_uniform_type_identifiers::UTTypeApplication;
 
 use super::main_loop::on_main;
 use super::transfer::display_name;
-use super::{clipboard, dialogs, file_url, fileops, icons, responder};
+use super::{clipboard, dialogs, file_url, icons, responder};
 use crate::i18n::{fill, t};
-use crate::platform::MenuTarget;
+use crate::platform::{self, MenuTarget, fileops};
 
 /// 功能表結束時呼叫；參數為 `true` 表示使用者選了「重新命名」，由清單自己處理。
 type Done = Box<dyn FnOnce(bool) + Send>;
@@ -91,8 +91,8 @@ impl Handler {
         let finished = |done: Done| Box::new(move || done(false)) as Box<dyn FnOnce() + Send>;
         match command {
             Command::Rename => return done(true),
-            Command::Trash => return fileops::delete(paths, false, finished(done)),
-            Command::DeletePermanently => return fileops::delete(paths, true, finished(done)),
+            Command::Trash => return platform::delete(paths, false, finished(done)),
+            Command::DeletePermanently => return platform::delete(paths, true, finished(done)),
             Command::Compress => return fileops::compress(paths, finished(done)),
             Command::NewFolder => return fileops::new_folder(paths, finished(done)),
             Command::Paste => {
@@ -102,7 +102,7 @@ impl Handler {
                     if cut {
                         super::clipboard_clear();
                     }
-                    return fileops::transfer(sources, folder, cut, finished(done));
+                    return platform::transfer(sources, folder, cut, finished(done));
                 }
             }
             Command::Open => paths.iter().for_each(|p| super::open(p)),

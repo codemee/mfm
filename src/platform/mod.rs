@@ -21,12 +21,43 @@ pub use self::windows::*;
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(target_os = "macos")]
+use self::macos as native;
+#[cfg(target_os = "macos")]
 pub use self::macos::*;
 
-#[cfg(not(any(windows, target_os = "macos")))]
-mod other;
-#[cfg(not(any(windows, target_os = "macos")))]
-pub use self::other::*;
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "linux")]
+use self::linux as native;
+#[cfg(target_os = "linux")]
+pub use self::linux::*;
+
+// macOS 與 Linux 共用的檔案操作；各系統不同的部分由 `native` 提供。
+#[cfg(not(windows))]
+mod compress;
+#[cfg(not(windows))]
+mod fileops;
+#[cfg(not(windows))]
+mod transfer;
+#[cfg(not(windows))]
+pub use self::fileops::{delete, rename, transfer};
+
+/// 在介面裡繪製對話框；只有 Linux 需要，其他系統用自己的視窗。
+#[cfg(not(target_os = "linux"))]
+pub fn show_dialogs(_ctx: &eframe::egui::Context) {}
+
+/// 介面裡有對話框等著回答，這時不處理快捷鍵。
+#[cfg(not(target_os = "linux"))]
+pub fn dialog_open() -> bool {
+    false
+}
+
+/// 程式結束、視窗關閉之前呼叫；只有 Linux 有要先停下的工作。
+#[cfg(not(target_os = "linux"))]
+pub fn shutdown() {}
+
+/// 預覽窗格裡文件（PDF、Office 等）的邊長。Linux 的圖都是內容，用看得清楚字的大小。
+pub const DOCUMENT_PREVIEW: usize = if cfg!(target_os = "linux") { 1024 } else { 320 };
 
 /// 用系統預設程式開啟網址（Windows 的版本在 `windows` 模組）。
 #[cfg(not(windows))]
@@ -44,6 +75,7 @@ pub fn open_url(url: &str) {
 }
 
 /// 圖表（Mermaid）量字寬與繪字用的系統字型檔內容；`cjk` 取中文後備字型。
+#[cfg(not(target_os = "linux"))]
 pub fn diagram_font(cjk: bool) -> Option<Vec<u8>> {
     let candidates: &[&str] = match (cfg!(windows), cjk) {
         (true, false) => &[r"C:\Windows\Fonts\consola.ttf"],

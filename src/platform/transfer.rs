@@ -1,19 +1,20 @@
-//! 複製與搬移的核心，不含介面。原則：
+//! 複製與搬移的核心（macOS 與 Linux 共用），不含介面。各系統的複製方式在 `native::copy`。原則：
 //!
 //! - 絕不默默覆蓋：就位一律用「目標存在就失敗」的改名，撞名時交給 [`Job::ask`] 決定。
 //! - 內容先寫進目標資料夾裡的暫存檔，完成才改成正式名稱，取消時不會留下半個檔案。
 //! - 使用者選「取代」時，原有的檔案先移到垃圾桶。
 //! - 跨磁碟搬移等整個項目都複製成功才刪除來源，而且只刪複製後沒有再變動的檔案。
 
-use std::ffi::{CStr, CString, OsString, c_char, c_int, c_void};
+use std::ffi::OsString;
 use std::fs::{self, Metadata};
 use std::io::{Error, ErrorKind, Result};
-use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{FileTypeExt, MetadataExt};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
+use super::native::copy::{copy_data, copy_metadata, discard, rename_exclusive, settle};
+use super::native::is_package;
 use crate::i18n::t;
 
 /// 背景工作與進度視窗共用的狀態。
@@ -92,35 +93,6 @@ pub struct Job<'a> {
     pub errors: Vec<(PathBuf, String)>,
 }
 
-fn c_path(path: &Path) -> Result<CString> {
-    CString::new(path.as_os_str().as_bytes()).map_err(|_| Error::from(ErrorKind::InvalidInput))
-}
-
-fn check(result: c_int) -> Result<()> {
-    if result == 0 {
-        Ok(())
-    } else {
-        Err(Error::last_os_error())
-    }
-}
-
-/// 改名；目標已經存在時失敗，不會覆蓋。
-pub fn rename_exclusive(from: &Path, to: &Path) -> Result<()> {
-    let (source, target) = (c_path(from)?, c_path(to)?);
-    let result =
-        check(unsafe { libc::renamex_np(source.as_ptr(), target.as_ptr(), libc::RENAME_EXCL) });
-    match result {
-        // 檔案系統（exFAT、部分網路磁碟）不支援時，自己先檢查
-        Err(e) if matches!(e.raw_os_error(), Some(libc::ENOTSUP | libc::EINVAL)) => {
-            if to.symlink_metadata().is_ok() {
-                return Err(ErrorKind::AlreadyExists.into());
-            }
-            fs::rename(from, to)
-        }
-        result => result,
-    }
-}
-
 /// 同一個檔案（例如只差大小寫的名稱）。
 pub fn same_file(a: &Metadata, b: &Metadata) -> bool {
     a.dev() == b.dev() && a.ino() == b.ino()
@@ -130,7 +102,7 @@ pub fn same_file(a: &Metadata, b: &Metadata) -> bool {
 pub fn unique(target: &Path, is_dir: bool, copy: bool) -> PathBuf {
     let whole = target.file_name().unwrap_or_default().to_os_string();
     // 資料夾名稱裡的點不是副檔名；套件（.app 等）例外
-    let split = !is_dir || super::is_package(target);
+    let split = !is_dir || is_package(target);
     let (stem, extension) = match (split, target.file_stem(), target.extension()) {
         (true, Some(stem), Some(extension)) => (stem.to_os_string(), Some(extension)),
         _ => (whole, None),
@@ -166,112 +138,6 @@ pub fn temporary(folder: &Path) -> PathBuf {
             return path;
         }
     }
-}
-
-struct CopyContext<'a> {
-    progress: &'a Progress,
-    base: u64,
-}
-
-extern "C" fn on_copy(
-    what: c_int,
-    stage: c_int,
-    state: libc::copyfile_state_t,
-    _source: *const c_char,
-    _target: *const c_char,
-    context: *mut c_void,
-) -> c_int {
-    // SAFETY: `context` 是 `copy_data` 傳入、在 `copyfile` 期間有效的 `CopyContext`
-    let context = unsafe { &*context.cast::<CopyContext>() };
-    if what == libc::COPYFILE_COPY_DATA && stage == libc::COPYFILE_PROGRESS {
-        let mut copied: libc::off_t = 0;
-        unsafe {
-            libc::copyfile_state_get(
-                state,
-                libc::COPYFILE_STATE_COPIED as u32,
-                (&raw mut copied).cast(),
-            );
-        }
-        let done = context.base + copied.max(0) as u64;
-        context.progress.done.store(done, Ordering::Relaxed);
-    }
-    if context.progress.cancelled() {
-        libc::COPYFILE_QUIT
-    } else {
-        libc::COPYFILE_CONTINUE
-    }
-}
-
-/// 連同權限、時間、延伸屬性複製一個檔案或符號連結；目標必須不存在。
-fn copy_data(source: &Path, target: &Path, progress: &Progress) -> Result<()> {
-    let (from, to) = (c_path(source)?, c_path(target)?);
-    let context = CopyContext {
-        progress,
-        base: progress.done.load(Ordering::Relaxed),
-    };
-    let flags = libc::COPYFILE_METADATA
-        | libc::COPYFILE_DATA
-        | libc::COPYFILE_CLONE
-        | libc::COPYFILE_EXCL
-        | libc::COPYFILE_NOFOLLOW_SRC
-        | libc::COPYFILE_NOFOLLOW_DST;
-    unsafe {
-        let state = libc::copyfile_state_alloc();
-        libc::copyfile_state_set(
-            state,
-            libc::COPYFILE_STATE_STATUS_CB as u32,
-            on_copy as *const c_void,
-        );
-        libc::copyfile_state_set(
-            state,
-            libc::COPYFILE_STATE_STATUS_CTX as u32,
-            (&raw const context).cast(),
-        );
-        let result = check(libc::copyfile(from.as_ptr(), to.as_ptr(), state, flags));
-        libc::copyfile_state_free(state);
-        result
-    }
-}
-
-fn copy_metadata(source: &Path, target: &Path) -> Result<()> {
-    let (from, to) = (c_path(source)?, c_path(target)?);
-    check(unsafe {
-        libc::copyfile(
-            from.as_ptr(),
-            to.as_ptr(),
-            std::ptr::null_mut(),
-            libc::COPYFILE_METADATA,
-        )
-    })
-}
-
-const LOCKED: u32 = libc::UF_IMMUTABLE | libc::UF_APPEND;
-
-fn set_flags(path: &CStr, flags: u32) {
-    unsafe {
-        libc::lchflags(path.as_ptr(), flags);
-    }
-}
-
-/// 就位。鎖定的檔案不能改名，先解鎖、完成後再鎖回去。
-fn settle(from: &Path, to: &Path, rename: impl Fn(&Path, &Path) -> Result<()>) -> Result<()> {
-    use std::os::macos::fs::MetadataExt;
-    let flags = from.symlink_metadata()?.st_flags();
-    if flags & LOCKED == 0 {
-        return rename(from, to);
-    }
-    set_flags(&c_path(from)?, flags & !LOCKED);
-    rename(from, to)?;
-    set_flags(&c_path(to)?, flags);
-    Ok(())
-}
-
-/// 刪掉自己建立的暫存檔。
-fn discard(path: &Path) {
-    if let Ok(name) = c_path(path) {
-        set_flags(&name, 0);
-    }
-    let _ = fs::remove_file(path);
 }
 
 /// 累計大小，不跟隨符號連結。
@@ -386,9 +252,7 @@ impl Job<'_> {
                 }
                 let kind = match (meta.is_dir(), existing.is_dir()) {
                     // 套件（.app 等）看起來是一個檔案，不能合併內容
-                    (true, true) if super::is_package(source) || super::is_package(&target) => {
-                        Kind::Mixed
-                    }
+                    (true, true) if is_package(source) || is_package(&target) => Kind::Mixed,
                     (true, true) => Kind::Folder,
                     (false, false) => Kind::File,
                     _ => Kind::Mixed,
@@ -542,7 +406,10 @@ impl Job<'_> {
             let path = item.path();
             let target = target.join(item.file_name());
             // Finder 的顯示設定，保留目標原有的，不需要詢問
-            if item.file_name() == ".DS_Store" && target.symlink_metadata().is_ok() {
+            if cfg!(target_os = "macos")
+                && item.file_name() == ".DS_Store"
+                && target.symlink_metadata().is_ok()
+            {
                 if moving {
                     let _ = fs::remove_file(&path);
                 }
@@ -885,8 +752,10 @@ mod tests {
         assert_eq!(s.read("to/d/a.txt"), "a");
     }
 
+    #[cfg(target_os = "macos")]
     #[test]
     fn locked_files_can_be_copied() {
+        use crate::platform::native::copy::{c_path, set_flags};
         let s = Sandbox::new("locked");
         let file = s.write("from/a.txt", "a");
         let name = c_path(&file).unwrap();

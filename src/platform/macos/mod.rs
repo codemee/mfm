@@ -1,9 +1,10 @@
 //! macOS 平台層。
 
+mod archive;
 mod clipboard;
-mod compress;
 mod context_menu;
-mod dialogs;
+pub(super) mod copy;
+pub(super) mod dialogs;
 mod dragdrop;
 mod fileops;
 mod hook;
@@ -14,7 +15,6 @@ mod responder;
 mod text;
 mod thumbnail;
 mod title_bar;
-mod transfer;
 
 use std::cell::RefCell;
 use std::path::Path;
@@ -26,12 +26,13 @@ use objc2_app_kit::{NSView, NSWindow, NSWorkspace};
 use objc2_foundation::{NSNumber, NSURL, NSURLIsPackageKey};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
+pub(super) use archive::command as archive_command;
 pub use clipboard::{
     clipboard_clear, clipboard_cut, clipboard_get, clipboard_sequence, clipboard_set,
 };
 pub use context_menu::ContextMenu;
 pub use dragdrop::start_drag;
-pub use fileops::{delete, rename, transfer};
+pub(super) use fileops::{trash, with_pool};
 pub use hook::take_paste_request;
 pub use icons::{file_icon, shell_info};
 pub use places::{drives, quick_access};
@@ -39,6 +40,7 @@ pub use text::decode_ansi;
 pub use thumbnail::{content_thumbnail, is_online_only, large_icon, thumbnail};
 pub use title_bar::{title_bar_double_clicked, title_bar_inset};
 
+use super::transfer;
 use crate::i18n::{fill, t};
 
 pub fn is_hidden(name: &str, meta: &std::fs::Metadata) -> bool {
@@ -113,7 +115,7 @@ fn file_url(path: &Path) -> Option<Retained<NSURL>> {
 }
 
 /// 看起來像單一檔案的資料夾（`.app` 等）。
-fn is_package(path: &Path) -> bool {
+pub(super) fn is_package(path: &Path) -> bool {
     // 套件一定有副檔名，一般資料夾不必多查
     if path.extension().is_none() || !path.is_dir() {
         return false;

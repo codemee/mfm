@@ -131,7 +131,7 @@ pub fn leave() {
 }
 
 /// 來源不允許這個操作：不標示區域，但拖曳仍在進行。
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[cfg_attr(windows, allow(dead_code))]
 pub fn reject() {
     state().target = None;
 }

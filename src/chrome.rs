@@ -1,9 +1,9 @@
 //! 兼任視窗標題列的主工具列：尺寸、按鈕與圖示都和 FEditor 一致。
 //!
 //! - Windows：拿掉系統標題列後自繪（原生行為見 `platform/windows/frame.rs`）。
+//! - Linux：同樣自繪；視窗邊緣的縮放由 [`resize_edges`] 處理。
 //! - macOS：系統標題列透明，工具列畫在它底下，左邊讓出紅黃綠按鈕
 //!   （見 `platform/macos/title_bar.rs`）。
-//! - 其他平台：保留系統標題列，只畫工具列。
 
 use eframe::egui::{
     self, Color32, CornerRadius, Pos2, Rect, Response, Sense, Shape, Stroke, StrokeKind, Ui,
@@ -14,7 +14,7 @@ use crate::i18n::{LangChoice, t};
 use crate::platform;
 
 /// 自繪視窗按鈕。
-pub const CUSTOM: bool = cfg!(windows);
+pub const CUSTOM: bool = cfg!(any(windows, target_os = "linux"));
 /// 內容延伸到透明的系統標題列底下。
 pub const TRANSPARENT: bool = cfg!(target_os = "macos");
 /// 工具列兼任標題列。
@@ -281,6 +281,90 @@ pub fn drag_area(ui: &mut Ui, rect: Rect) {
     if response.double_clicked() && !platform::title_bar_double_clicked() {
         ctx.send_viewport_cmd(ViewportCommand::Maximized(!is_maximized(ctx)));
     }
+}
+
+/// Linux 沒有系統標題列也就沒有縮放邊框：在視窗四周放一圈看不見的區域，按下去請視窗管理員開始縮放
+/// （X11 與 Wayland 都能用），並畫一圈細框。最大化與全螢幕時不需要。
+pub fn resize_edges(ctx: &egui::Context) {
+    use egui::{CursorIcon, ResizeDirection as Dir};
+    const EDGE: f32 = 5.0;
+    const CORNER: f32 = 2.0 * EDGE;
+    let full = ctx.input(|i| {
+        let viewport = i.viewport();
+        viewport.maximized == Some(true) || viewport.fullscreen == Some(true)
+    });
+    if !cfg!(target_os = "linux") || full {
+        return;
+    }
+    let rect = ctx.content_rect();
+    let (left, right) = (rect.left(), rect.right());
+    let (top, bottom) = (rect.top(), rect.bottom());
+    let zone = |x0: f32, y0: f32, x1: f32, y1: f32| {
+        Rect::from_min_max(Pos2::new(x0, y0), Pos2::new(x1, y1))
+    };
+    let (x0, x1) = (left + CORNER, right - CORNER);
+    let (y0, y1) = (top + CORNER, bottom - CORNER);
+    let zones = [
+        (
+            zone(x0, top, x1, top + EDGE),
+            Dir::North,
+            CursorIcon::ResizeNorth,
+        ),
+        (
+            zone(x0, bottom - EDGE, x1, bottom),
+            Dir::South,
+            CursorIcon::ResizeSouth,
+        ),
+        (
+            zone(left, y0, left + EDGE, y1),
+            Dir::West,
+            CursorIcon::ResizeWest,
+        ),
+        (
+            zone(right - EDGE, y0, right, y1),
+            Dir::East,
+            CursorIcon::ResizeEast,
+        ),
+        (
+            zone(left, top, x0, y0),
+            Dir::NorthWest,
+            CursorIcon::ResizeNorthWest,
+        ),
+        (
+            zone(x1, top, right, y0),
+            Dir::NorthEast,
+            CursorIcon::ResizeNorthEast,
+        ),
+        (
+            zone(left, y1, x0, bottom),
+            Dir::SouthWest,
+            CursorIcon::ResizeSouthWest,
+        ),
+        (
+            zone(x1, y1, right, bottom),
+            Dir::SouthEast,
+            CursorIcon::ResizeSouthEast,
+        ),
+    ];
+    egui::Area::new(egui::Id::unique("window-resize"))
+        .order(egui::Order::Foreground)
+        .fixed_pos(rect.min)
+        .show(ctx, |ui| {
+            let color = ui.visuals().widgets.noninteractive.bg_stroke.color;
+            let border = Stroke::new(1.0, color);
+            ui.painter()
+                .rect_stroke(rect, CornerRadius::ZERO, border, StrokeKind::Inside);
+            for (i, (zone, direction, cursor)) in zones.into_iter().enumerate() {
+                let id = ui.make_persistent_id(("window-resize", i));
+                let response = ui.interact(zone, id, Sense::drag());
+                if response.hovered() || response.dragged() {
+                    ctx.set_cursor_icon(cursor);
+                }
+                if response.drag_started_by(egui::PointerButton::Primary) {
+                    ctx.send_viewport_cmd(ViewportCommand::BeginResize(direction));
+                }
+            }
+        });
 }
 
 #[derive(Clone, Copy, PartialEq)]
