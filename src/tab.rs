@@ -12,6 +12,7 @@ use notify::RecommendedWatcher;
 use serde::{Deserialize, Serialize};
 
 use crate::fs::{self, Entry, Listing, SortKey};
+use crate::i18n::t;
 use crate::views::marquee::Marquee;
 
 /// 連續的檔案變動（例如複製大量檔案）最多每隔這麼久重讀一次。
@@ -38,9 +39,61 @@ pub enum View {
     Large,
 }
 
+/// 頁籤的標色，用來把不同窗格的頁籤歸成一組。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TabColor {
+    Red,
+    Orange,
+    Yellow,
+    Green,
+    Blue,
+    Purple,
+    Gray,
+}
+
+impl TabColor {
+    pub const ALL: [Self; 7] = [
+        Self::Red,
+        Self::Orange,
+        Self::Yellow,
+        Self::Green,
+        Self::Blue,
+        Self::Purple,
+        Self::Gray,
+    ];
+
+    /// 中間亮度的顏色，淺色與深色主題都看得清楚。
+    pub fn rgb(self) -> egui::Color32 {
+        let (r, g, b) = match self {
+            Self::Red => (229, 72, 77),
+            Self::Orange => (240, 130, 40),
+            Self::Yellow => (222, 176, 20),
+            Self::Green => (62, 166, 92),
+            Self::Blue => (52, 132, 228),
+            Self::Purple => (150, 94, 210),
+            Self::Gray => (138, 143, 152),
+        };
+        egui::Color32::from_rgb(r, g, b)
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Red => t("紅色"),
+            Self::Orange => t("橘色"),
+            Self::Yellow => t("黃色"),
+            Self::Green => t("綠色"),
+            Self::Blue => t("藍色"),
+            Self::Purple => t("紫色"),
+            Self::Gray => t("灰色"),
+        }
+    }
+}
+
 #[derive(Serialize, Deserialize)]
 pub struct Tab {
     pub path: PathBuf,
+    #[serde(default)]
+    pub color: Option<TabColor>,
     pub sort_key: SortKey,
     pub ascending: bool,
     #[serde(default)]
@@ -104,6 +157,7 @@ impl Tab {
     pub fn new(path: PathBuf) -> Self {
         Self {
             path,
+            color: None,
             sort_key: SortKey::Name,
             ascending: true,
             view: View::Details,
