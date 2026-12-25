@@ -45,7 +45,8 @@ src/
    ├─ transfer.rs、fileops.rs、compress.rs
    │                macOS 與 Linux 共用的複製、移動、刪除、改名與壓縮
    └─ keys.rs       各平台的快捷鍵與提示文字
-assets/             應用程式圖示與產生腳本（`uv run assets/make_icon.py`）、
+assets/             應用程式圖示與產生腳本（`uv run assets/make_icon.py`，
+                    macOS 版為 `uv run assets/make_macos_icon.py`）、
                     macOS 打包腳本、Linux 選單項目
 build.rs            Windows 內嵌圖示，macOS 內嵌 Info.plist
 ```
