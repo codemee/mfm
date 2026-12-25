@@ -81,7 +81,7 @@ pub fn badge(ui: &Ui, button: Rect) {
     ui.painter().circle_filled(center, 3.0, color);
 }
 
-/// 顏色圓點按鈕，`None` 畫成空心；`on` 為 true 時加上外圈。
+/// 顏色圓點按鈕，`None` 畫成空心；`on` 為 true 時加上同色的細圈。
 pub fn color_dot(ui: &mut Ui, color: Option<Color32>, tip: &str, on: bool) -> Response {
     let (rect, response) = ui.allocate_exact_size(vec2(20.0, 22.0), Sense::click());
     response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, tip));
@@ -97,7 +97,7 @@ pub fn color_dot(ui: &mut Ui, color: Option<Color32>, tip: &str, on: bool) -> Re
             ui.painter().circle_stroke(rect.center(), 4.4, stroke);
         }
         if on {
-            let stroke = Stroke::new(1.5, ui.visuals().strong_text_color());
+            let stroke = Stroke::new(1.0, color.unwrap_or(ui.visuals().text_color()));
             ui.painter().circle_stroke(rect.center(), 7.5, stroke);
         }
     }

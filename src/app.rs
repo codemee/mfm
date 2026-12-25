@@ -224,6 +224,11 @@ impl TabViewer for Viewer<'_> {
             self.double_clicked = Some(tab.id);
         }
         self.crosses.push((cross, on_cross(response.hover_pos())));
+        // `egui_dock` 滑過就用手形，改成真的在拖移時才換游標
+        let dragging = response.ctx.input(|i| i.pointer.is_decidedly_dragging());
+        if response.hovered() && !dragging {
+            response.ctx.set_cursor_icon(egui::CursorIcon::Default);
+        }
     }
 
     fn context_menu(&mut self, ui: &mut Ui, tab: &mut Tab, path: NodePath) {
@@ -1267,7 +1272,7 @@ impl eframe::App for App {
                 let focused = show_dock(ui, &mut self.dock, &mut viewer, style, splits);
                 for &(rect, hovered) in &viewer.crosses {
                     paint_cross(ui, rect, hovered);
-                    // 頁籤本身是可拖曳的手形，按鈕上改成可以點的游標
+                    // 頁籤本身是一般游標，按鈕上改成可以點的游標
                     if hovered && ctx.dragged_id().is_none() {
                         ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
                     }
@@ -1383,10 +1388,25 @@ mod tests {
         dock: DockState<Tab>,
         icons: Icons,
         thumbs: Thumbs,
+        filter: Option<ColorFilter>,
+        cursor: egui::CursorIcon,
     }
 
     impl Harness {
-        /// 畫一幀紅色篩選，回傳畫出來的文字與排入的版面指令。
+        fn new(dock: DockState<Tab>, filter: Option<ColorFilter>) -> Self {
+            let ctx = egui::Context::default();
+            Prefs::default().apply(&ctx);
+            Self {
+                ctx,
+                dock,
+                icons: Icons::default(),
+                thumbs: Thumbs::default(),
+                filter,
+                cursor: egui::CursorIcon::Default,
+            }
+        }
+
+        /// 畫一幀，回傳畫出來的文字與排入的版面指令。
         fn frame(&mut self, events: Vec<Event>) -> (Vec<(String, Rect)>, Vec<LayoutCommand>) {
             let input = RawInput {
                 screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1000.0, 600.0))),
@@ -1401,7 +1421,7 @@ mod tests {
                     show_hidden: false,
                     cut: &cut,
                     zoomed: false,
-                    color_filter: Some(Some(TabColor::Red)),
+                    color_filter: self.filter,
                     font: egui::TextStyle::Button.resolve(ui.style()),
                     double_clicked: None,
                     zones: Vec::new(),
@@ -1418,6 +1438,7 @@ mod tests {
                 commands.append(&mut viewer.layout);
             });
             output.textures_delta.clear();
+            self.cursor = output.platform_output.cursor_icon;
             let texts = output.shapes.iter().filter_map(|s| match &s.shape {
                 egui::Shape::Text(t) => {
                     Some((t.galley.text().trim().to_owned(), t.visual_bounding_rect()))
@@ -1440,6 +1461,30 @@ mod tests {
     }
 
     #[test]
+    fn cursor_changes_only_while_dragging_a_tab() {
+        let tabs = ["one", "two"].map(|name| Tab::new(Path::new("no-such-folder").join(name)));
+        let mut h = Harness::new(DockState::new(tabs.into()), None);
+        h.frame(Vec::new());
+        let (texts, _) = h.frame(Vec::new());
+        let pos = texts.iter().find(|(t, _)| t == "one").unwrap().1.center();
+        h.frame(vec![Event::PointerMoved(pos)]);
+        h.frame(Vec::new());
+        assert_eq!(h.cursor, egui::CursorIcon::Default);
+        h.frame(vec![Event::PointerButton {
+            pos,
+            button: PointerButton::Primary,
+            pressed: true,
+            modifiers: Modifiers::NONE,
+        }]);
+        assert_eq!(h.cursor, egui::CursorIcon::Default, "只按住還不算拖移");
+        for step in 1..=3 {
+            let moved = pos + vec2(15.0 * step as f32, 0.0);
+            h.frame(vec![Event::PointerMoved(moved)]);
+        }
+        assert_eq!(h.cursor, egui::CursorIcon::Grabbing);
+    }
+
+    #[test]
     fn filtered_tabs_are_drawn_and_clickable() {
         let tab = |name: &str, color| {
             let mut tab = Tab::new(Path::new("no-such-folder").join(name));
@@ -1453,13 +1498,8 @@ mod tests {
         let [_, right] = tree.split_right(NodeIndex::root(), 0.5, tabs);
         tree.split_below(right, 0.5, vec![tab("three", red)]);
         assert!(layout::focus_color(&mut dock, Some(TabColor::Red)));
-        let mut h = Harness {
-            ctx: egui::Context::default(),
-            dock,
-            icons: Icons::default(),
-            thumbs: Thumbs::default(),
-        };
-        Prefs::default().apply(&h.ctx);
+        let mut h = Harness::new(dock, Some(red));
+
         h.frame(Vec::new());
         let (texts, _) = h.frame(Vec::new());
         let titles: Vec<_> = texts.iter().filter(|(t, _)| t.starts_with('●')).collect();
