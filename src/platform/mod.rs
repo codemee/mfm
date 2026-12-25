@@ -50,6 +50,9 @@ pub fn dialog_open() -> bool {
     false
 }
 
+/// 預覽窗格裡文件（PDF、Office 等）的邊長。Linux 沒有系統圖示可退，圖都是內容，用看得清楚字的大小。
+pub const DOCUMENT_PREVIEW: usize = if cfg!(target_os = "linux") { 1024 } else { 320 };
+
 /// 用系統預設程式開啟網址（Windows 的版本在 `windows` 模組）。
 #[cfg(not(windows))]
 pub fn open_url(url: &str) {

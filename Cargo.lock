@@ -2849,6 +2849,7 @@ dependencies = [
  "egui-kit-tr",
  "egui_dock",
  "egui_extras",
+ "image",
  "libc",
  "notify",
  "objc2 0.6.5",

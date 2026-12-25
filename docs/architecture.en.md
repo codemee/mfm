@@ -145,18 +145,29 @@ The rows for the menu, file operations and dragging describe Windows. On macOS:
 
 ## Linux notes
 
-In progress. The context menu, a clipboard shared with other programs, drag and drop, icons and thumbnails are not implemented yet.
+In progress. The context menu, a clipboard shared with other programs, drag and drop, and file icons are not implemented yet.
 
 | File (`platform/linux/`) | Contents |
 |---|---|
 | `copy.rs` | Copying a single file, and renaming without overwriting |
 | `trash.rs` | Moving to the Trash |
+| `thumbnail.rs` | Thumbnails and preview images |
 | `dialogs.rs` | Questions, errors and progress, drawn inside mfm |
 | `clipboard.rs` | File clipboard that only works inside mfm |
 
 - **File operations**: same flow as macOS, with `renameat2` and `RENAME_NOREPLACE` for renaming. Blocks are shared on btrfs and XFS, and sparse files stay sparse. Permissions, times and extended attributes are kept where the target disk can store them.
 - **Trash**: follows the freedesktop.org Trash specification, shared with the GNOME and KDE file managers. Contents never move across disks; where a disk cannot have a Trash, items are deleted permanently only after confirmation.
 - **Clipboard**: copying or cutting also puts the paths on the system clipboard as text. Pasting compares that text; if it differs, something else was copied since and the old files are not pasted.
+- **Title bar**: the system title bar is removed and drawn by mfm, as on Windows and in FEditor. A 5-point zone around the window starts a resize through the window manager (`chrome::resize_edges`).
+- **Thumbnails and previews**:
+
+  | Type | Produced by |
+  |---|---|
+  | PNG, JPEG, GIF, WebP, BMP, TIFF, ICO | Decoded with `image`, rotated to the camera orientation |
+  | PDF, video, HEIC, SVG and others | Thumbnailers installed on the system (`/usr/share/thumbnailers`) |
+  | Word, Excel, PowerPoint, OpenDocument | First page converted by LibreOffice |
+
+  LibreOffice runs with mfm's own profile, so open windows are not affected. It converts one document at a time and results are kept in `~/.cache/mfm/documents` (at most 200). Without LibreOffice there is no preview image. External programs are stopped after 20 seconds.
 
 ## Settings file
 

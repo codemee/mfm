@@ -1,8 +1,9 @@
-//! Linux 平台層。右鍵功能表、系統剪貼簿、拖放、圖示與縮圖尚未實作。
+//! Linux 平台層。右鍵功能表、系統剪貼簿、拖放與檔案圖示尚未實作。
 
 mod clipboard;
 pub(super) mod copy;
 pub(super) mod dialogs;
+mod thumbnail;
 mod trash;
 
 use std::path::Path;
@@ -14,6 +15,7 @@ pub use clipboard::{
     take_paste_request,
 };
 pub use dialogs::{dialog_open, show_dialogs};
+pub use thumbnail::{content_thumbnail, is_online_only, large_icon, thumbnail};
 pub(super) use trash::trash;
 
 /// 看起來像單一檔案的資料夾；Linux 沒有這種東西。
@@ -64,22 +66,6 @@ pub fn drives() -> Vec<std::path::PathBuf> {
 
 /// 寬、高與 RGBA 像素。
 pub type Pixels = (usize, usize, Vec<u8>);
-
-pub fn thumbnail(_path: &Path, _size: usize) -> Option<Pixels> {
-    None
-}
-
-pub fn content_thumbnail(_path: &Path, _size: usize) -> Option<Pixels> {
-    None
-}
-
-pub fn large_icon(_path: &Path, _size: usize) -> Option<Pixels> {
-    None
-}
-
-pub fn is_online_only(_path: &Path) -> bool {
-    false
-}
 
 pub fn decode_ansi(bytes: &[u8]) -> Option<String> {
     Some(String::from_utf8_lossy(bytes).into_owned())

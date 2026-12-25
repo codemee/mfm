@@ -146,18 +146,29 @@ build.rs            Windows 內嵌圖示，macOS 內嵌 Info.plist
 
 ## Linux 整合要點
 
-開發中。右鍵功能表、和其他程式互通的剪貼簿、拖放、圖示與縮圖都還沒有實作。
+開發中。右鍵功能表、和其他程式互通的剪貼簿、拖放與檔案圖示都還沒有實作。
 
 | 檔案（`platform/linux/`） | 內容 |
 |---|---|
 | `copy.rs` | 複製單一檔案，以及不覆蓋的改名 |
 | `trash.rs` | 移到垃圾桶 |
+| `thumbnail.rs` | 縮圖與預覽圖 |
 | `dialogs.rs` | 詢問、錯誤與進度，畫在 mfm 的介面裡 |
 | `clipboard.rs` | 只在 mfm 裡有效的檔案剪貼簿 |
 
 - **檔案操作**：流程和 macOS 相同，改名用 `renameat2` 的 `RENAME_NOREPLACE`。btrfs、XFS 上直接共用區塊，稀疏檔案複製後仍是稀疏的。權限、時間與延伸屬性盡量保留，目標磁碟存不下時略過。
 - **垃圾桶**：依照 freedesktop.org 的 Trash 規格，和 GNOME、KDE 的檔案管理員共用。不跨磁碟搬動內容；磁碟上不能建立垃圾桶時，確認後才永久刪除。
 - **剪貼簿**：複製或剪下時，同時把路徑以文字放進系統剪貼簿。貼上時比對文字，不同就表示之後複製過別的東西，不會貼出舊的檔案。
+- **標題列**：和 Windows 一樣拿掉系統標題列自繪，做法與 FEditor 相同。視窗四周 5 點寬的區域負責縮放，按下去交給視窗管理員（`chrome::resize_edges`）。
+- **縮圖與預覽**：
+
+  | 類型 | 產生方式 |
+  |---|---|
+  | PNG、JPEG、GIF、WebP、BMP、TIFF、ICO | 用 `image` 解碼，依拍攝方向轉正 |
+  | PDF、影片、HEIC、SVG 等 | 系統安裝的縮圖程式（`/usr/share/thumbnailers`） |
+  | Word、Excel、PowerPoint、OpenDocument | LibreOffice 轉出第一頁 |
+
+  LibreOffice 使用 mfm 自己的設定資料夾，不影響正在開啟的視窗；一次只轉一份，結果留在 `~/.cache/mfm/documents`（最多 200 份）。沒有安裝時不顯示預覽圖。外部程式超過 20 秒沒有完成就結束它。
 
 ## 設定檔
 

@@ -1358,6 +1358,7 @@ impl eframe::App for App {
             }
         }
         self.settings_area(&ctx);
+        chrome::resize_edges(&ctx);
         platform::show_dialogs(&ctx);
         // 放大中的窗格頁籤全關掉時，還原版面並移除該窗格
         if self.zoom.is_some() && self.dock.iter_all_tabs().next().is_none() {

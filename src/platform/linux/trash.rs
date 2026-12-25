@@ -148,7 +148,7 @@ fn numbered(name: &OsString, number: u32) -> OsString {
 }
 
 /// 規格要求路徑以網址的方式編碼。
-fn encode(path: &Path) -> String {
+pub fn encode(path: &Path) -> String {
     let mut text = String::new();
     for &byte in path.as_os_str().as_bytes() {
         if byte.is_ascii_alphanumeric() || b"/-_.~".contains(&byte) {
