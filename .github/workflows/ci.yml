@@ -26,7 +26,8 @@ jobs:
           - name: Windows
             os: windows-latest
           - name: macOS
-            os: macos-latest
+            # Apple 晶片的機器（macos-latest）常排不到，工作會被取消，與發行一樣改用 Intel 機器。
+            os: macos-26-intel
     steps:
       - uses: actions/checkout@v7
         with:
