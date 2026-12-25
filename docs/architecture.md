@@ -14,6 +14,7 @@
 | 設定保存 | `serde` + `ron` |
 | Windows 整合 | `windows` crate |
 | macOS 整合 | `objc2` 系列（AppKit、Foundation、Quick Look） |
+| Linux 整合 | `wayland-client`、`x11rb`、`zbus` |
 
 ## 模組
 
@@ -40,8 +41,10 @@ src/
    ├─ windows/      右鍵功能表、檔案操作、剪貼簿、拖放、圖示與縮圖、
    │                快速存取、自繪標題列的視窗行為
    ├─ macos/        同一組介面的 macOS 實作（見下方）
-   ├─ keys.rs       各平台的快捷鍵與提示文字
-   └─ other.rs      其他平台的暫時實作
+   ├─ linux/        Linux 實作（見下方）
+   ├─ transfer.rs、fileops.rs
+   │                macOS 與 Linux 共用的複製、移動、刪除與改名
+   └─ keys.rs       各平台的快捷鍵與提示文字
 assets/             應用程式圖示與產生腳本（`uv run assets/make_icon.py`）
 build.rs            Windows 內嵌圖示，macOS 內嵌 Info.plist
 ```
@@ -122,7 +125,7 @@ build.rs            Windows 內嵌圖示，macOS 內嵌 Info.plist
 | 檔案（`platform/macos/`） | 內容 |
 |---|---|
 | `main_loop.rs` | 把工作排到主執行緒 |
-| `transfer.rs`、`fileops.rs` | 複製、移動、刪除的核心，與背景執行、詢問的外層 |
+| `copy.rs`、`fileops.rs` | 複製單一檔案，以及垃圾桶與新增資料夾；核心在 `platform/transfer.rs` 與 `platform/fileops.rs`，和 Linux 共用 |
 | `compress.rs` | 壓縮成 zip |
 | `dialogs.rs` | 詢問、錯誤與進度視窗 |
 | `clipboard.rs`、`dragdrop.rs` | 剪貼簿與拖放 |
@@ -142,9 +145,81 @@ build.rs            Windows 內嵌圖示，macOS 內嵌 Info.plist
 - **同一磁碟**：比較裝置編號；查不到時當成不同磁碟，也就是複製。
 - **系統資料夾名稱**：執行檔內嵌的 `Info.plist` 設定 `CFBundleAllowMixedLocalizations`，「下載項目」等名稱才會依系統語言顯示。
 
+## Linux 整合要點
+
+有些功能由外部程式提供，沒有安裝時只少那一項。
+
+| 檔案（`platform/linux/`） | 內容 |
+|---|---|
+| `copy.rs` | 複製單一檔案，以及不覆蓋的改名 |
+| `trash.rs` | 移到垃圾桶 |
+| `thumbnail.rs` | 縮圖與預覽圖 |
+| `dialogs.rs` | 詢問、錯誤與進度，畫在 mfm 的介面裡 |
+| `clipboard.rs` | 剪貼簿的格式與目前內容 |
+| `dragdrop.rs` | 兩種視窗系統共用的拖放 |
+| `wayland.rs` | Wayland 的剪貼簿與拖放 |
+| `x11.rs`、`xdnd.rs` | X11 的剪貼簿、拖放 |
+| `plugin.rs` | egui 外掛：文字的複製貼上，以及拖放需要的輸入調整 |
+| `text.rs` | Big5 等舊式編碼的文字檔 |
+| `context_menu.rs` | 右鍵功能表，畫在 mfm 的介面裡 |
+| `launch.rs` | 開啟檔案、找出適合的應用程式、呼叫系統的檔案管理員與終端機 |
+| `archive.rs` | 壓縮用的 `zip` 指令；流程在 `platform/compress.rs`，和 macOS 共用 |
+| `icons.rs` | 桌面圖示主題 |
+| `places.rs` | 磁碟與常用資料夾 |
+| `xdg.rs` | freedesktop.org 的檔案類型、資料夾位置與網址編碼 |
+
+- **檔案操作**：流程和 macOS 相同，改名用 `renameat2` 的 `RENAME_NOREPLACE`。btrfs、XFS 上直接共用區塊，稀疏檔案複製後仍是稀疏的。權限、時間與延伸屬性盡量保留，目標磁碟存不下時略過。
+- **垃圾桶**：依照 freedesktop.org 的 Trash 規格，和 GNOME、KDE 的檔案管理員共用。不跨磁碟搬動內容；磁碟上不能建立垃圾桶時，確認後才永久刪除。
+- **剪貼簿**：和「檔案」、Dolphin 互通，複製與剪下都分得出來。
+
+  | 格式 | 用途 |
+  |---|---|
+  | `x-special/gnome-copied-files` | GNOME 系列，含複製或剪下 |
+  | `text/uri-list` | 各程式通用的檔案清單 |
+  | `application/x-kde-cutselection` | KDE 標示剪下 |
+  | `text/plain` 等 | 貼到文字編輯器時是路徑 |
+
+  - Wayland 只讓取得焦點的連線使用剪貼簿，所以共用 winit 的連線，事件排在自己的佇列。連線關閉前要先呼叫 `platform::shutdown` 停下背景執行緒。
+  - X11 另開一條連線，用 XFixes 得知內容改變。
+  - 內容一改變就在背景讀好；貼上時最多等 2 秒。
+- **文字剪貼簿**：沒有啟用 eframe 的 `clipboard` 功能，改由 `plugin.rs` 接手。它會另建一個 Wayland 資料裝置，GNOME 每次只把拖放事件交給同一連線的其中一個，拖曳就會時好時壞。因此沒有滑鼠中鍵貼上。
+- **拖放**：mfm 作為來源時不刪除檔案，搬移由放下的一方完成。
+
+  | | Wayland | X11 |
+  |---|---|---|
+  | 拖出去 | `wl_data_device.start_drag`，之後的滑鼠事件由系統接手，要補送放開按鍵給 egui | 滑鼠由 winit 占用，定時查詢位置，依 XDND 通知滑鼠下的視窗 |
+  | 拖進來 | 自己接收；檔案清單在背景讀取，讀完前先接受 | winit 接收檔案，mfm 查詢滑鼠位置後處理 |
+  | 移動或複製 | 由系統依按鍵決定，mfm 提供預設的動作 | mfm 依按鍵決定 |
+
+  X11 不能用 `XdndProxy` 把訊息改送到自己的視窗：GTK 4 從第二個訊息起就忽略它。
+- **舊式編碼**：Linux 沒有系統字碼頁，依介面語言選擇，繁體中文先試 Big5、再試 GB18030，規則和 macOS 相同。
+- **右鍵功能表**：Linux 沒有各桌面共通的檔案功能表，由 egui 繪製。
+
+  | 項目 | 做法 |
+  |---|---|
+  | 打開檔案的應用程式 | 讀取 `mimeapps.list`、`mimeinfo.cache` 與 `.desktop` 檔；不列出要在終端機執行的程式 |
+  | 其他… | `org.freedesktop.portal.OpenURI` |
+  | 在系統檔案管理員中打開／顯示、內容 | `org.freedesktop.FileManager1` |
+  | 在終端機中打開 | 依序找 `xdg-terminal-exec`、Ptyxis、GNOME 終端機、Konsole 等 |
+  | 壓縮 | `zip` 程式 |
+
+- **圖示**：依圖示主題規格找檔案，先看目前的主題，再看它繼承的主題。主題名稱由 `gsettings` 取得，改變後重新開啟 mfm 才會更新。
+- **側邊欄**：磁碟來自 `/proc/self/mounts`，只列根目錄、`/media`、`/mnt` 等使用者的磁碟，以及在「檔案」裡連線的網路磁碟（`$XDG_RUNTIME_DIR/gvfs`）；還沒掛載的不列出。快速存取是家目錄、XDG 使用者資料夾，以及「檔案」的書籤。
+- **圖表字型**：先找 DejaVu Sans Mono 與 Noto Sans CJK，沒有時用 `fc-match` 詢問系統。
+- **標題列**：和 Windows 一樣拿掉系統標題列自繪，做法與 FEditor 相同。視窗四周 5 點寬的區域負責縮放，按下去交給視窗管理員（`chrome::resize_edges`）。
+- **縮圖與預覽**：
+
+  | 類型 | 產生方式 |
+  |---|---|
+  | PNG、JPEG、GIF、WebP、BMP、TIFF、ICO | 用 `image` 解碼，依拍攝方向轉正 |
+  | PDF、影片、HEIC、SVG 等 | 系統安裝的縮圖程式（`/usr/share/thumbnailers`） |
+  | Word、Excel、PowerPoint、OpenDocument | LibreOffice 轉出第一頁 |
+
+  LibreOffice 使用 mfm 自己的設定資料夾，不影響正在開啟的視窗；一次只轉一份，結果留在 `~/.cache/mfm/documents`（最多 200 份）。沒有安裝時不顯示預覽圖。外部程式超過 20 秒沒有完成就結束它。
+
 ## 設定檔
 
-位置：Windows 為 `%APPDATA%\mfm\config\layout.ron`，macOS 為 `~/Library/Application Support/mfm/layout.ron`。每 5 秒與結束時保存，先寫暫存檔再改名。
+位置：Windows 為 `%APPDATA%\mfm\config\layout.ron`，macOS 為 `~/Library/Application Support/mfm/layout.ron`，Linux 為 `~/.config/mfm/layout.ron`。每 5 秒與結束時保存，先寫暫存檔再改名。
 
 使用 RON 而非 JSON，因為版面資料含有無限大的座標值，JSON 無法往返。
 

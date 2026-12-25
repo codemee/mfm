@@ -14,6 +14,7 @@
 | Settings | `serde` + `ron` |
 | Windows integration | `windows` crate |
 | macOS integration | the `objc2` crates (AppKit, Foundation, Quick Look) |
+| Linux integration | `wayland-client`, `x11rb`, `zbus` |
 
 ## Modules
 
@@ -39,8 +40,10 @@ src/
    ├─ windows/      context menu, file operations, clipboard, drag and drop, icons,
    │                Quick access, window behavior for the custom title bar
    ├─ macos/        the same interface implemented for macOS (see below)
-   ├─ keys.rs       shortcuts and their labels on each platform
-   └─ other.rs      placeholders for other platforms
+   ├─ linux/        Linux implementation (see below)
+   ├─ transfer.rs, fileops.rs
+   │                copy, move, delete and rename shared by macOS and Linux
+   └─ keys.rs       shortcuts and their labels on each platform
 assets/             application icon and its generator (`uv run assets/make_icon.py`)
 build.rs            embeds the icon on Windows and Info.plist on macOS
 ```
@@ -121,7 +124,7 @@ The rows for the menu, file operations and dragging describe Windows. On macOS:
 | File (`platform/macos/`) | Contents |
 |---|---|
 | `main_loop.rs` | Queues work on the main thread |
-| `transfer.rs`, `fileops.rs` | Core of copy, move and delete, and the layer that runs it in the background and asks questions |
+| `copy.rs`, `fileops.rs` | Copying a single file, plus the Trash and new folders; the core is in `platform/transfer.rs` and `platform/fileops.rs`, shared with Linux |
 | `compress.rs` | Zip archives |
 | `dialogs.rs` | Questions, errors and the progress window |
 | `clipboard.rs`, `dragdrop.rs` | Clipboard, drag and drop |
@@ -141,9 +144,81 @@ The rows for the menu, file operations and dragging describe Windows. On macOS:
 - **Same drive**: compares device numbers. If they cannot be read, the drives count as different, which means copy.
 - **System folder names**: the embedded `Info.plist` sets `CFBundleAllowMixedLocalizations`, so names such as Downloads follow the system language.
 
+## Linux notes
+
+Some features rely on external programs; if one is not installed, only that feature is lost.
+
+| File (`platform/linux/`) | Contents |
+|---|---|
+| `copy.rs` | Copying a single file, and renaming without overwriting |
+| `trash.rs` | Moving to the Trash |
+| `thumbnail.rs` | Thumbnails and preview images |
+| `dialogs.rs` | Questions, errors and progress, drawn inside mfm |
+| `clipboard.rs` | Clipboard formats and current contents |
+| `dragdrop.rs` | Drag and drop shared by both window systems |
+| `wayland.rs` | Clipboard and drag and drop on Wayland |
+| `x11.rs`, `xdnd.rs` | Clipboard, and drag and drop, on X11 |
+| `plugin.rs` | egui plugin: copying and pasting text, and the input fixes drag and drop needs |
+| `text.rs` | Text files in Big5 and other legacy encodings |
+| `context_menu.rs` | Context menu, drawn inside mfm |
+| `launch.rs` | Opening files, finding suitable applications, calling the system file manager and terminal |
+| `archive.rs` | The `zip` command for compressing; the flow is in `platform/compress.rs`, shared with macOS |
+| `icons.rs` | Desktop icon theme |
+| `places.rs` | Disks and common folders |
+| `xdg.rs` | freedesktop.org file types, folder locations and URI encoding |
+
+- **File operations**: same flow as macOS, with `renameat2` and `RENAME_NOREPLACE` for renaming. Blocks are shared on btrfs and XFS, and sparse files stay sparse. Permissions, times and extended attributes are kept where the target disk can store them.
+- **Trash**: follows the freedesktop.org Trash specification, shared with the GNOME and KDE file managers. Contents never move across disks; where a disk cannot have a Trash, items are deleted permanently only after confirmation.
+- **Clipboard**: shared with GNOME Files and Dolphin, keeping copy and cut apart.
+
+  | Format | Purpose |
+  |---|---|
+  | `x-special/gnome-copied-files` | GNOME family, includes copy or cut |
+  | `text/uri-list` | File list understood by most programs |
+  | `application/x-kde-cutselection` | How KDE marks a cut |
+  | `text/plain` and others | Paths, when pasted into a text editor |
+
+  - Wayland only lets the focused connection use the clipboard, so mfm shares winit's connection and queues events separately. `platform::shutdown` must stop the background thread before the connection closes.
+  - On X11 mfm opens its own connection and learns about changes through XFixes.
+  - Contents are read in the background as soon as they change; pasting waits at most 2 seconds.
+- **Text clipboard**: eframe's `clipboard` feature is off and `plugin.rs` takes over. That feature creates a second Wayland data device, and GNOME sends drag events to only one device per connection, so drags would work only some of the time. As a result there is no middle-click paste.
+- **Drag and drop**: as a source mfm never deletes files; whoever receives the drop does the moving.
+
+  | | Wayland | X11 |
+  |---|---|---|
+  | Dragging out | `wl_data_device.start_drag`; the system takes over the pointer, so a button release is sent to egui afterwards | winit holds the pointer, so mfm polls its position and notifies the window below it through XDND |
+  | Dragging in | Received directly; the file list is read in the background and the drag is accepted until it arrives | winit receives the files, mfm looks up the pointer position and handles them |
+  | Move or copy | Chosen by the system from the keys held; mfm supplies the default | Chosen by mfm from the keys held |
+
+  On X11, `XdndProxy` cannot redirect the messages to a window of mfm's own: GTK 4 ignores it from the second message on.
+- **Legacy encodings**: Linux has no system code page, so the interface language decides. Traditional Chinese tries Big5, then GB18030; the rules are the same as on macOS.
+- **Context menu**: Linux has no file menu common to all desktops, so it is drawn with egui.
+
+  | Item | How |
+  |---|---|
+  | Open with | Reads `mimeapps.list`, `mimeinfo.cache` and `.desktop` files; terminal programs are not listed |
+  | Other… | `org.freedesktop.portal.OpenURI` |
+  | Open / show in the system file manager, Properties | `org.freedesktop.FileManager1` |
+  | Open in Terminal | Tries `xdg-terminal-exec`, Ptyxis, GNOME Terminal, Konsole and others in order |
+  | Compress | The `zip` program |
+
+- **Icons**: found through the icon theme specification, in the current theme first and then in the themes it inherits. The theme name comes from `gsettings`; restart mfm after changing it.
+- **Sidebar**: disks come from `/proc/self/mounts`. Only the root, `/media`, `/mnt` and other user disks are listed, plus network disks connected in GNOME Files (`$XDG_RUNTIME_DIR/gvfs`); disks that are not mounted are left out. Quick access is the home folder, the XDG user folders and the GNOME Files bookmarks.
+- **Diagram fonts**: DejaVu Sans Mono and Noto Sans CJK first, otherwise `fc-match` is asked.
+- **Title bar**: the system title bar is removed and drawn by mfm, as on Windows and in FEditor. A 5-point zone around the window starts a resize through the window manager (`chrome::resize_edges`).
+- **Thumbnails and previews**:
+
+  | Type | Produced by |
+  |---|---|
+  | PNG, JPEG, GIF, WebP, BMP, TIFF, ICO | Decoded with `image`, rotated to the camera orientation |
+  | PDF, video, HEIC, SVG and others | Thumbnailers installed on the system (`/usr/share/thumbnailers`) |
+  | Word, Excel, PowerPoint, OpenDocument | First page converted by LibreOffice |
+
+  LibreOffice runs with mfm's own profile, so open windows are not affected. It converts one document at a time and results are kept in `~/.cache/mfm/documents` (at most 200). Without LibreOffice there is no preview image. External programs are stopped after 20 seconds.
+
 ## Settings file
 
-`%APPDATA%\mfm\config\layout.ron` on Windows, `~/Library/Application Support/mfm/layout.ron` on macOS, saved every 5 seconds and on exit (temporary file, then rename).
+`%APPDATA%\mfm\config\layout.ron` on Windows, `~/Library/Application Support/mfm/layout.ron` on macOS, `~/.config/mfm/layout.ron` on Linux, saved every 5 seconds and on exit (temporary file, then rename).
 
 RON is used instead of JSON because the layout data contains infinite coordinates, which JSON cannot round-trip.
 

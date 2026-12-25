@@ -513,9 +513,16 @@ fn load(path: &Path, is_dir: bool, extension: &str) -> Loaded {
         }
     }
     if !expects_picture(extension) {
-        return Loaded::Image(platform::thumbnail(path, ICON), None);
+        return Loaded::Image(platform::thumbnail(path, platform::DOCUMENT_PREVIEW), None);
     }
-    match platform::content_thumbnail(path, if image { 1024 } else { ICON }) {
+    match platform::content_thumbnail(
+        path,
+        if image {
+            1024
+        } else {
+            platform::DOCUMENT_PREVIEW
+        },
+    ) {
         None => Loaded::Image(platform::large_icon(path, ICON), Some(Reason::Failed)),
         found => Loaded::Image(found, None),
     }

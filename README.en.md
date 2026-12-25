@@ -2,13 +2,13 @@
 
 [繁體中文](README.md) ｜ [Technical notes](docs/architecture.en.md)
 
-A desktop replacement for File Explorer and Finder: split panes any way you like, keep multiple tabs in each pane, rearrange them by dragging, and exchange files with the rest of the system.
+A desktop replacement for File Explorer, Finder and the Linux Files app: split panes any way you like, keep multiple tabs in each pane, rearrange them by dragging, and exchange files with the rest of the system.
 
 ![mfm main window](docs/images/main.en.png)
 
-> Runs on **Windows** and **macOS** (Apple silicon). Screenshots are from the Windows version.
+> Runs on **Windows**, **macOS** (Apple silicon) and **Linux** (Wayland and X11). Screenshots are from the Windows version.
 >
-> Where the text says `Ctrl`, press `⌘` on macOS; keys that differ are listed separately.
+> Where the text says `Ctrl`, press `⌘` on macOS; keys that differ are listed separately. Linux uses the same keys as Windows.
 
 ## Installation
 
@@ -86,6 +86,32 @@ shasum -a 256 mfm-VERSION-macos-arm64.zip
    ```
 
 macOS asks for permission the first time you browse folders such as Desktop, Documents or Downloads.
+
+#### Linux
+
+1. Install Rust and a C toolchain (Ubuntu shown here):
+   ```bash
+   sudo apt install build-essential
+   brew install rust
+   ```
+2. Clone and build:
+   ```bash
+   git clone https://github.com/codemee/mfm.git
+   cd mfm
+   cargo build --release
+   ```
+3. Run it, optionally with a folder:
+   ```bash
+   ./target/release/mfm ~/Pictures
+   ```
+
+A few features use other programs on the system. Without them, only that feature is missing:
+
+| Program | Used for |
+|---|---|
+| LibreOffice | Previewing Word, Excel and PowerPoint documents |
+| `zip` | "Compress" in the context menu |
+| The system's thumbnailers (usually included with the desktop) | Thumbnails and previews of PDF files, videos and more |
 
 ## Toolbar
 
@@ -268,6 +294,7 @@ Both live in mfm's settings folder:
 |---|---|
 | Windows | `%APPDATA%\mfm\config` |
 | macOS | `~/Library/Application Support/mfm` |
+| Linux | `~/.config/mfm` |
 
 | Kind | Location |
 |---|---|
@@ -314,11 +341,21 @@ Finder's menu cannot be embedded in other programs, so mfm provides similar entr
 - Hold `Shift` while opening the menu to add "Delete permanently".
 - Copying or moving onto an existing name always asks first and never overwrites silently. Longer operations show progress and can be cancelled.
 
+### Context menu on Linux
+
+| Where | Entries |
+|---|---|
+| Files, folders | Open, Open with, Show in the system file manager, Properties, Rename, Copy, Cut, Copy path, Compress, Move to Trash |
+| Empty space | New folder, Paste, Properties, Copy path, Open in the system file manager or a terminal |
+
+- Hold `Shift` while opening the menu to add "Delete permanently".
+- Copying or moving onto an existing name always asks first and never overwrites silently. Longer operations show progress and can be cancelled.
+
 ### Keys
 
 | Action | Windows | macOS |
 |---|---|---|
-| Copy / cut / paste (works with File Explorer and Finder) | `Ctrl+C` / `Ctrl+X` / `Ctrl+V` | `⌘C` / `⌘X` / `⌘V` |
+| Copy / cut / paste (works with File Explorer, Finder and Linux Files) | `Ctrl+C` / `Ctrl+X` / `Ctrl+V` | `⌘C` / `⌘X` / `⌘V` |
 | Move to Recycle Bin / Trash | `Delete` | `⌘⌫` |
 | Delete permanently | `Shift+Delete` | `⌥⌘⌫` |
 | Rename | `F2` | `F2` |
@@ -327,7 +364,7 @@ Finder's menu cannot be embedded in other programs, so mfm provides similar entr
 
 ### Drag and drop
 
-Drop onto another pane, a folder, a tab, the path bar or the sidebar, or drag to and from File Explorer, Finder and other programs. Pause over a tab while dragging to switch to it, then drop into a folder inside.
+Drop onto another pane, a folder, a tab, the path bar or the sidebar, or drag to and from File Explorer, Finder, Linux Files and other programs. Pause over a tab while dragging to switch to it, then drop into a folder inside.
 
 | Situation | Result |
 |---|---|
@@ -342,6 +379,8 @@ Drop onto another pane, a folder, a tab, the path bar or the sidebar, or drag to
 - Only left-button dragging is supported.
 - macOS: cutting in mfm and pasting in Finder copies the files and leaves the originals; pasting in mfm moves them.
 - macOS: the context menu has no Finder tags or third-party Finder extensions.
+- Linux: when you drag from mfm to Files, Files decides what happens, usually a copy; dragging into mfm follows the table above.
+- Linux: the sidebar lists mounted drives only, and a new system icon theme shows up after restarting mfm.
 - No recursive search, and no browsing of FTP or archive contents.
 
 ## License

@@ -2,13 +2,13 @@
 
 [English](README.en.md) ｜ [技術文件](docs/architecture.md)
 
-可以取代檔案總管與 Finder 的桌面程式：窗格任意切割、每個窗格多個頁籤、拖曳就能重新排版，檔案操作與系統互通。
+可以取代檔案總管、Finder 與 Linux「檔案」的桌面程式：窗格任意切割、每個窗格多個頁籤、拖曳就能重新排版，檔案操作與系統互通。
 
 ![mfm 主畫面](docs/images/main.png)
 
-> 支援 **Windows** 與 **macOS**（Apple 晶片）。本文的畫面取自 Windows 版。
+> 支援 **Windows**、**macOS**（Apple 晶片）與 **Linux**（Wayland、X11）。本文的畫面取自 Windows 版。
 >
-> 內文以 `Ctrl` 表示的操作，在 macOS 改按 `⌘`；按鍵不同的另外列出。
+> 內文以 `Ctrl` 表示的操作，在 macOS 改按 `⌘`；按鍵不同的另外列出。Linux 的按鍵和 Windows 相同。
 
 ## 安裝
 
@@ -86,6 +86,32 @@ shasum -a 256 mfm-版本-macos-arm64.zip
    ```
 
 第一次瀏覽「桌面」「文件」「下載項目」等資料夾時，macOS 會詢問是否允許存取。
+
+#### Linux
+
+1. 安裝 Rust 與 C 編譯環境（以 Ubuntu 為例）：
+   ```bash
+   sudo apt install build-essential
+   brew install rust
+   ```
+2. 下載並建置：
+   ```bash
+   git clone https://github.com/codemee/mfm.git
+   cd mfm
+   cargo build --release
+   ```
+3. 執行。後面可以加上資料夾路徑：
+   ```bash
+   ./target/release/mfm ~/圖片
+   ```
+
+有些功能會用到系統上的其他程式，沒有安裝時只少那一項：
+
+| 程式 | 用途 |
+|---|---|
+| LibreOffice | 預覽 Word、Excel、PowerPoint 文件 |
+| `zip` | 右鍵功能表的「壓縮」 |
+| 系統的縮圖程式（桌面環境通常已內附） | PDF、影片等的縮圖與預覽 |
 
 ## 工具列
 
@@ -268,6 +294,7 @@ shasum -a 256 mfm-版本-macos-arm64.zip
 |---|---|
 | Windows | `%APPDATA%\mfm\config` |
 | macOS | `~/Library/Application Support/mfm` |
+| Linux | `~/.config/mfm` |
 
 | 類型 | 位置 |
 |---|---|
@@ -314,11 +341,21 @@ Finder 的功能表無法嵌入其他程式，mfm 提供相近的項目。`Contr
 - 按住 `Shift` 開啟功能表，會多出「永久刪除」。
 - 複製、搬移遇到同名檔案時會先詢問，不會直接覆蓋；時間較長的操作會顯示進度，可以取消。
 
+### Linux 的右鍵功能表
+
+| 位置 | 項目 |
+|---|---|
+| 檔案、資料夾 | 打開、打開檔案的應用程式、在系統檔案管理員中顯示、內容、重新命名、複製、剪下、複製路徑、壓縮、移到垃圾桶 |
+| 空白處 | 新增資料夾、貼上、內容、複製路徑、在系統檔案管理員或終端機中打開 |
+
+- 按住 `Shift` 開啟功能表，會多出「永久刪除」。
+- 複製、搬移遇到同名檔案時會先詢問，不會直接覆蓋；時間較長的操作會顯示進度，可以取消。
+
 ### 按鍵
 
 | 功能 | Windows | macOS |
 |---|---|---|
-| 複製／剪下／貼上（與檔案總管、Finder 互通） | `Ctrl+C`／`Ctrl+X`／`Ctrl+V` | `⌘C`／`⌘X`／`⌘V` |
+| 複製／剪下／貼上（與檔案總管、Finder、Linux「檔案」互通） | `Ctrl+C`／`Ctrl+X`／`Ctrl+V` | `⌘C`／`⌘X`／`⌘V` |
 | 移到資源回收筒／垃圾桶 | `Delete` | `⌘⌫` |
 | 永久刪除 | `Shift+Delete` | `⌥⌘⌫` |
 | 重新命名 | `F2` | `F2` |
@@ -327,7 +364,7 @@ Finder 的功能表無法嵌入其他程式，mfm 提供相近的項目。`Contr
 
 ### 拖放
 
-可以拖到另一個窗格、資料夾、頁籤、路徑列、側邊欄，也能和檔案總管、Finder 等程式互拖。拖曳時在頁籤上停一下，會切換到那個頁籤，可以再放到裡面的資料夾。
+可以拖到另一個窗格、資料夾、頁籤、路徑列、側邊欄，也能和檔案總管、Finder、Linux「檔案」等程式互拖。拖曳時在頁籤上停一下，會切換到那個頁籤，可以再放到裡面的資料夾。
 
 | 情況 | 結果 |
 |---|---|
@@ -342,6 +379,8 @@ Finder 的功能表無法嵌入其他程式，mfm 提供相近的項目。`Contr
 - 只支援用滑鼠左鍵拖放。
 - macOS：在 mfm 剪下、到 Finder 貼上時是複製，原檔會留著；在 mfm 裡貼上才會搬移。
 - macOS：右鍵功能表沒有 Finder 的標籤顏色與第三方 Finder 延伸功能。
+- Linux：從 mfm 拖到「檔案」時，由「檔案」決定，通常是複製；拖進 mfm 則依上表。
+- Linux：側邊欄只列出已經掛載的磁碟；更換系統的圖示主題後，重新開啟 mfm 才會更新。
 - 沒有遞迴搜尋，也不能瀏覽 FTP 或壓縮檔內容。
 
 ## 授權
