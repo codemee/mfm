@@ -16,17 +16,17 @@ mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$binary" "$app/Contents/MacOS/mfm"
 chmod +x "$app/Contents/MacOS/mfm"
 
-# 圖示
+# 圖示：icon-macos.png（1024px）自帶圓角方形底與四周留邊
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 iconset="$work/mfm.iconset"
 mkdir "$iconset"
-for size in 16 32 128 256; do
-    sips -z $size $size "$assets/icon.png" --out "$iconset/icon_${size}x${size}.png" >/dev/null
+for size in 16 32 128 256 512; do
+    sips -z $size $size "$assets/icon-macos.png" --out "$iconset/icon_${size}x${size}.png" >/dev/null
 done
-for size in 16 128; do
+for size in 16 32 128 256 512; do
     double=$((size * 2))
-    sips -z $double $double "$assets/icon.png" --out "$iconset/icon_${size}x${size}@2x.png" >/dev/null
+    sips -z $double $double "$assets/icon-macos.png" --out "$iconset/icon_${size}x${size}@2x.png" >/dev/null
 done
 iconutil -c icns "$iconset" -o "$app/Contents/Resources/mfm.icns"
 

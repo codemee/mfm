@@ -44,7 +44,8 @@ src/
    ├─ transfer.rs, fileops.rs, compress.rs
    │                copy, move, delete, rename and compress shared by macOS and Linux
    └─ keys.rs       shortcuts and their labels on each platform
-assets/             application icon and its generator (`uv run assets/make_icon.py`),
+assets/             application icon and its generator (`uv run assets/make_icon.py`;
+                    `uv run assets/make_macos_icon.py` for the macOS one),
                     macOS bundling script, Linux menu entry
 build.rs            embeds the icon on Windows and Info.plist on macOS
 ```

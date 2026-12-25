@@ -31,8 +31,12 @@ fn main() -> eframe::Result {
         unsafe { std::env::set_var("WGPU_BACKEND", "dx12") };
     }
     let config = config::Config::load();
-    let icon = eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon.png"))
-        .expect("內嵌的圖示一定讀得出來");
+    // macOS 執行時設定的圖示會蓋掉套件裡的 .icns，兩者要用同一張，Dock 上的大小才會一致。
+    #[cfg(target_os = "macos")]
+    let icon_png: &[u8] = include_bytes!("../assets/icon-macos.png");
+    #[cfg(not(target_os = "macos"))]
+    let icon_png: &[u8] = include_bytes!("../assets/icon.png");
+    let icon = eframe::icon_data::from_png_bytes(icon_png).expect("內嵌的圖示一定讀得出來");
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("mfm")
