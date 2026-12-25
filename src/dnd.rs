@@ -5,6 +5,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use eframe::egui::{Pos2, Rect};
 
@@ -56,12 +57,15 @@ struct State {
     zones: Vec<Zone>,
     /// 目前拖曳中且可以放下的目標。
     target: Option<Rect>,
+    /// 拖曳中的滑鼠位置，不論該處能不能放下。
+    pointer: Option<Pos2>,
     drops: Vec<Dropped>,
 }
 
 static STATE: Mutex<State> = Mutex::new(State {
     zones: Vec::new(),
     target: None,
+    pointer: None,
     drops: Vec::new(),
 });
 
@@ -116,17 +120,56 @@ pub fn hover(pos: Pos2, sources: &[PathBuf], keys: Keys) -> Option<Effect> {
         Some((z.rect, effect?))
     });
     state.target = result.map(|(rect, _)| rect);
+    state.pointer = Some(pos);
     result.map(|(_, effect)| effect)
 }
 
 pub fn leave() {
+    let mut state = state();
+    state.target = None;
+    state.pointer = None;
+}
+
+/// 來源不允許這個操作：不標示區域，但拖曳仍在進行。
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub fn reject() {
     state().target = None;
+}
+
+/// 拖曳中的滑鼠位置。
+pub fn pointer() -> Option<Pos2> {
+    state().pointer
+}
+
+/// 拖曳停在同一個頁籤上多久才切換過去，路過時不會切換。
+const SWITCH_DELAY: Duration = Duration::from_millis(300);
+
+/// 拖曳停留在哪個頁籤上。
+#[derive(Default)]
+pub struct TabHover(Option<(u64, Instant)>);
+
+impl TabHover {
+    /// 每一幀回報拖曳所在的頁籤；停留夠久時回傳該切換過去的頁籤。
+    pub fn update(&mut self, tab: Option<u64>, now: Instant) -> Option<u64> {
+        let tab = tab.or_else(|| {
+            self.0 = None;
+            None
+        })?;
+        match self.0 {
+            Some((id, since)) if id == tab => (now - since >= SWITCH_DELAY).then_some(tab),
+            _ => {
+                self.0 = Some((tab, now));
+                None
+            }
+        }
+    }
 }
 
 pub fn drop_at(pos: Pos2, sources: Vec<PathBuf>, keys: Keys) -> Option<Effect> {
     let effect = hover(pos, &sources, keys);
     let mut state = state();
     state.target = None;
+    state.pointer = None;
     if let Some(effect) = effect
         && let Some(folder) = zone_at(&state.zones, pos).map(|z| z.folder.clone())
     {
@@ -191,6 +234,21 @@ mod tests {
         // 搬到原處不允許，複製到原處（產生副本）可以
         assert_eq!(decide(&folder, Path::new("root"), SHIFT), None);
         assert_eq!(decide(&folder, Path::new("root"), CTRL), Some(Effect::Copy));
+    }
+
+    #[test]
+    fn tab_switches_only_after_staying() {
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        let mut hover = TabHover::default();
+        assert_eq!(hover.update(Some(1), at(0)), None);
+        assert_eq!(hover.update(Some(1), at(200)), None);
+        // 換到另一個頁籤或離開後重新計時
+        assert_eq!(hover.update(Some(2), at(250)), None);
+        assert_eq!(hover.update(Some(2), at(500)), None);
+        assert_eq!(hover.update(Some(2), at(550)), Some(2));
+        assert_eq!(hover.update(None, at(600)), None);
+        assert_eq!(hover.update(Some(2), at(900)), None);
     }
 
     #[test]

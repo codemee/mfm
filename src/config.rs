@@ -21,6 +21,11 @@ pub struct Config {
     /// `None` 表示尚未自訂，使用系統的常用資料夾。
     #[serde(default)]
     pub favorites: Option<Vec<PathBuf>>,
+    /// 側邊欄的「快速存取」與「最愛」是否展開。
+    #[serde(default = "yes")]
+    pub quick_open: bool,
+    #[serde(default = "yes")]
+    pub favorites_open: bool,
     pub dock: Option<DockState<Tab>>,
     #[serde(default)]
     pub show_preview: bool,
@@ -53,6 +58,8 @@ impl Default for Config {
             show_sidebar: yes(),
             sidebar_width: sidebar_width(),
             favorites: None,
+            quick_open: yes(),
+            favorites_open: yes(),
             dock: None,
             show_preview: false,
             preview_width: preview_width(),
@@ -99,6 +106,7 @@ impl Config {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tab::TabColor;
 
     #[test]
     fn reads_settings_without_sidebar_fields() {
@@ -106,6 +114,18 @@ mod tests {
         let config: Config = ron::from_str(old).unwrap();
         assert!(config.show_sidebar && config.show_hidden);
         assert!(config.favorites.is_none());
+        assert!(config.quick_open && config.favorites_open);
+    }
+
+    #[test]
+    fn tab_color_round_trip() {
+        // 舊版的頁籤沒有標色欄位
+        let old = r#"(path: "a", sort_key: Name, ascending: true)"#;
+        let mut tab: Tab = ron::from_str(old).unwrap();
+        assert_eq!(tab.color, None);
+        tab.color = Some(TabColor::Green);
+        let back: Tab = ron::from_str(&ron::to_string(&tab).unwrap()).unwrap();
+        assert_eq!(back.color, Some(TabColor::Green));
     }
 
     #[test]

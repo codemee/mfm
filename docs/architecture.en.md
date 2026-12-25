@@ -26,7 +26,7 @@ src/
 ├─ i18n.rs          interface language and English table
 ├─ feditor/         FEditor-related parts: reading its settings, folder precedence
 ├─ tab.rs           one tab: path, history, sorting, filter, selection
-├─ layout.rs        pane zoom and restore
+├─ layout.rs        pane zoom and restore, filtering tabs by color
 ├─ fs.rs            background listing, watching, natural sort
 ├─ sidebar.rs       Quick access, favorites and folder tree
 ├─ preview.rs       preview pane
@@ -79,6 +79,16 @@ Upper layers use only what `platform` exports and never check the OS themselves.
 ```
 
 Nothing changes the layout or does slow work while drawing: interactions are collected as `Action`s and handled afterwards.
+
+## Filtering tabs by color
+
+```
+ full layout ──filtered──▶ layout of tab ids ──draw──▶ write_back ──▶ full layout
+```
+
+- The full layout stays the only source of truth: saving, shortcuts, and opening or closing tabs all act on it directly.
+- The filtered layout is rebuilt every frame; afterwards only the active tab, focus, tab bar scroll and separator positions are written back.
+- `egui_dock`'s `filter_map_tabs` is not used: when it removes a pane next to a nested split, it does not move the child nodes along.
 
 ## Threads
 

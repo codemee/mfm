@@ -81,6 +81,29 @@ pub fn badge(ui: &Ui, button: Rect) {
     ui.painter().circle_filled(center, 3.0, color);
 }
 
+/// 顏色圓點按鈕，`None` 畫成空心；`on` 為 true 時加上同色的細圈。
+pub fn color_dot(ui: &mut Ui, color: Option<Color32>, tip: &str, on: bool) -> Response {
+    let (rect, response) = ui.allocate_exact_size(vec2(20.0, 22.0), Sense::click());
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, tip));
+    if ui.is_rect_visible(rect) {
+        if response.hovered() || response.has_focus() {
+            let fill = ui.visuals().widgets.hovered.weak_bg_fill;
+            ui.painter().rect_filled(rect, CornerRadius::same(4), fill);
+        }
+        if let Some(color) = color {
+            ui.painter().circle_filled(rect.center(), 5.0, color);
+        } else {
+            let stroke = Stroke::new(1.2, ui.visuals().text_color());
+            ui.painter().circle_stroke(rect.center(), 4.4, stroke);
+        }
+        if on {
+            let stroke = Stroke::new(1.0, color.unwrap_or(ui.visuals().text_color()));
+            ui.painter().circle_stroke(rect.center(), 7.5, stroke);
+        }
+    }
+    response.on_hover_text(tip)
+}
+
 /// 圖示畫在 16×16 的格子上再縮放。`background` 供需要「挖洞」的圖示使用。
 fn draw(ui: &Ui, icon: Icon, rect: Rect, color: Color32, background: Color32) {
     let painter = ui.painter();
