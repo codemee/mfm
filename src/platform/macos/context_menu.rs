@@ -20,7 +20,7 @@ use objc2_uniform_type_identifiers::UTTypeApplication;
 
 use super::main_loop::on_main;
 use super::transfer::display_name;
-use super::{clipboard, dialogs, file_url, fileops, icons, responder};
+use super::{clipboard, dialogs, file_url, icons, responder};
 use crate::i18n::{fill, t};
 use crate::platform::{self, MenuTarget};
 

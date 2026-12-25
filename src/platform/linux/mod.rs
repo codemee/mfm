@@ -1,22 +1,43 @@
-//! Linux 平台層。右鍵功能表、系統剪貼簿、拖放與檔案圖示尚未實作。
+//! Linux 平台層。拖放尚未實作。
 
+mod archive;
 mod clipboard;
+mod context_menu;
 pub(super) mod copy;
 pub(super) mod dialogs;
+mod icons;
+mod launch;
+mod places;
 mod thumbnail;
 mod trash;
+mod wayland;
+mod x11;
+mod xdg;
 
 use std::path::Path;
 
-use super::MenuTarget;
-
+pub(super) use archive::command as archive_command;
 pub use clipboard::{
     clipboard_clear, clipboard_cut, clipboard_get, clipboard_sequence, clipboard_set,
     take_paste_request,
 };
-pub use dialogs::{dialog_open, show_dialogs};
+pub use context_menu::ContextMenu;
+pub use icons::{file_icon, shell_info};
+pub use launch::open;
+pub use places::{drives, quick_access};
 pub use thumbnail::{content_thumbnail, is_online_only, large_icon, thumbnail};
 pub(super) use trash::trash;
+
+/// 有功能表或對話框等著回答，這時不處理快捷鍵。
+pub fn dialog_open() -> bool {
+    dialogs::dialog_open() || context_menu::menu_open()
+}
+
+/// 每一幀在其他介面之後呼叫，畫出功能表與對話框。
+pub fn show_dialogs(ctx: &eframe::egui::Context) {
+    context_menu::show_menu(ctx);
+    dialogs::show_dialogs(ctx);
+}
 
 /// 看起來像單一檔案的資料夾；Linux 沒有這種東西。
 pub(super) fn is_package(_path: &Path) -> bool {
@@ -37,33 +58,6 @@ pub fn is_folder(_path: &Path, meta: &std::fs::Metadata) -> bool {
     meta.is_dir()
 }
 
-pub struct ContextMenu;
-
-impl ContextMenu {
-    pub fn new() -> Self {
-        Self
-    }
-
-    pub fn show(&self, _target: MenuTarget, _extended: bool, _done: Box<dyn FnOnce(bool) + Send>) {}
-}
-
-pub fn open(path: &Path) {
-    let _ = std::process::Command::new("xdg-open").arg(path).spawn();
-}
-
-pub fn file_icon(_path: &Path, _is_dir: bool) -> Option<(usize, usize, Vec<u8>)> {
-    None
-}
-
-pub fn shell_info(path: &Path) -> Option<(String, Option<(usize, usize, Vec<u8>)>)> {
-    let name = path.file_name()?.to_string_lossy().into_owned();
-    Some((name, None))
-}
-
-pub fn drives() -> Vec<std::path::PathBuf> {
-    vec!["/".into()]
-}
-
 /// 寬、高與 RGBA 像素。
 pub type Pixels = (usize, usize, Vec<u8>);
 
@@ -71,14 +65,16 @@ pub fn decode_ansi(bytes: &[u8]) -> Option<String> {
     Some(String::from_utf8_lossy(bytes).into_owned())
 }
 
-pub fn quick_access() -> Vec<std::path::PathBuf> {
-    Vec::new()
+/// 主視窗建立後呼叫一次。
+pub fn init(frame: &eframe::CreationContext<'_>, ctx: &eframe::egui::Context) {
+    launch::init();
+    dialogs::init(ctx);
+    clipboard::init(frame, ctx);
 }
 
-/// 主視窗建立後呼叫一次。
-pub fn init<T>(_frame: &T, ctx: &eframe::egui::Context) {
-    dialogs::init(ctx);
-    clipboard::init(ctx);
+/// 程式結束、視窗關閉之前呼叫。
+pub fn shutdown() {
+    clipboard::stop();
 }
 
 pub fn set_max_button(_rect: eframe::egui::Rect, _pixels_per_point: f32) {}
@@ -100,3 +96,31 @@ pub fn title_bar_double_clicked() -> bool {
 pub fn apply_window_icon() {}
 
 pub fn start_drag(_paths: Vec<std::path::PathBuf>) {}
+
+/// 圖表（Mermaid）量字寬與繪字用的字型檔內容；`cjk` 取中文後備字型。
+pub fn diagram_font(cjk: bool) -> Option<Vec<u8>> {
+    // 各發行版放的位置不同，先試常見的字型，再問系統的字型設定
+    let (known, pattern): (&[&str], _) = if cjk {
+        (
+            &[
+                "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+                "/usr/share/fonts/google-noto-cjk/NotoSansCJK-Regular.ttc",
+                "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
+            ],
+            "sans:lang=zh-tw",
+        )
+    } else {
+        (
+            &["/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf"],
+            "DejaVu Sans Mono,Liberation Mono,monospace",
+        )
+    };
+    if let Some(font) = known.iter().find_map(|path| std::fs::read(path).ok()) {
+        return Some(font);
+    }
+    let output = std::process::Command::new("fc-match")
+        .args(["-f", "%{file}", pattern])
+        .output()
+        .ok()?;
+    std::fs::read(String::from_utf8(output.stdout).ok()?).ok()
+}

@@ -55,6 +55,34 @@ fn remove_all(paths: &[PathBuf]) {
     dialogs::report("有些項目無法刪除", &errors);
 }
 
+/// 壓縮選取的項目，壓縮檔放在同一個資料夾。
+pub(super) fn compress(paths: Vec<PathBuf>, done: Done) {
+    let work = move || {
+        let result = with_progress("正在壓縮", |p| super::compress::compress(&paths, p));
+        if let Err(error) = result {
+            dialogs::message(t("無法壓縮").to_owned(), error.to_string());
+        }
+    };
+    spawn(work, done);
+}
+
+/// 在資料夾裡建立「新增資料夾」，名稱重複時加上編號。
+pub(super) fn new_folder(parents: Vec<PathBuf>, done: Done) {
+    let work = move || {
+        for parent in parents {
+            let mut target = parent.join(t("新增資料夾"));
+            if target.symlink_metadata().is_ok() {
+                target = engine::unique(&target, true, false);
+            }
+            if let Err(error) = std::fs::create_dir(&target) {
+                let title = t("無法新增資料夾").to_owned();
+                dialogs::message(title, error.to_string());
+            }
+        }
+    };
+    spawn(work, done);
+}
+
 fn confirm_removal(paths: &[PathBuf], detail: &'static str) -> bool {
     let title = fill("要永久刪除{items}嗎？", &[("items", summary(paths))]);
     dialogs::confirm(title, t(detail).to_owned(), t("永久刪除"))

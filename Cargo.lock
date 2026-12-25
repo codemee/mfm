@@ -2866,10 +2866,13 @@ dependencies = [
  "ron",
  "serde",
  "sys-locale",
+ "wayland-client",
  "windows",
  "windows-core",
  "windows-sys 0.101.0",
  "winresource",
+ "x11rb",
+ "zbus",
 ]
 
 [[package]]

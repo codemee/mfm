@@ -1,7 +1,7 @@
 //! macOS 平台層。
 
+mod archive;
 mod clipboard;
-mod compress;
 mod context_menu;
 pub(super) mod copy;
 pub(super) mod dialogs;
@@ -26,6 +26,7 @@ use objc2_app_kit::{NSView, NSWindow, NSWorkspace};
 use objc2_foundation::{NSNumber, NSURL, NSURLIsPackageKey};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
+pub(super) use archive::command as archive_command;
 pub use clipboard::{
     clipboard_clear, clipboard_cut, clipboard_get, clipboard_sequence, clipboard_set,
 };

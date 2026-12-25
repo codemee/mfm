@@ -1,40 +1,17 @@
-//! 壓縮成 zip。先寫到同一個資料夾的暫存檔，完成後改成不撞名的名稱。
+//! 壓縮成 zip（macOS 與 Linux 共用）；實際壓縮的指令由各系統的 `archive_command` 提供。
+//!
+//! 先寫到同一個資料夾的暫存檔，完成後改成不撞名的名稱。
 
 use std::ffi::OsString;
 use std::io::{Error, Read, Result};
-use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::path::PathBuf;
+use std::process::Stdio;
 use std::time::Duration;
 
-use super::copy::rename_exclusive;
+use super::native::archive_command;
+use super::native::copy::rename_exclusive;
 use super::transfer::{Progress, temporary, unique};
 use crate::i18n::t;
-
-fn command(paths: &[PathBuf], folder: &Path, output: &Path) -> Command {
-    if let [path] = paths {
-        // 和 Finder 相同的做法，保留延伸屬性
-        let mut command = Command::new("/usr/bin/ditto");
-        command
-            .args(["-c", "-k", "--sequesterRsrc", "--keepParent"])
-            .arg(path)
-            .arg(output);
-        return command;
-    }
-    let mut command = Command::new("/usr/bin/tar");
-    command
-        .args(["--format", "zip", "-cf"])
-        .arg(output)
-        .arg("-C")
-        .arg(folder)
-        .arg("--");
-    for name in paths.iter().filter_map(|p| p.file_name()) {
-        // 加上 `./`，`@` 或 `-` 開頭的檔名才不會被當成參數
-        let mut item = OsString::from("./");
-        item.push(name);
-        command.arg(item);
-    }
-    command
-}
 
 /// 壓縮同一個資料夾裡的項目，回傳產生的檔案；取消時回傳 `None`。
 pub fn compress(paths: &[PathBuf], progress: &Progress) -> Result<Option<PathBuf>> {
@@ -52,9 +29,8 @@ pub fn compress(paths: &[PathBuf], progress: &Progress) -> Result<Option<PathBuf
         _ => OsString::from(t("封存.zip")),
     };
     let temp = temporary(folder);
-    let mut child = command(paths, folder, &temp)
+    let mut child = archive_command(paths, folder, &temp)?
         .stdin(Stdio::null())
-        .stdout(Stdio::null())
         .stderr(Stdio::piped())
         .spawn()?;
     let status = loop {
@@ -96,6 +72,7 @@ pub fn compress(paths: &[PathBuf], progress: &Progress) -> Result<Option<PathBuf
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::process::Command;
 
     #[test]
     fn makes_archives_without_overwriting() {
@@ -118,12 +95,16 @@ mod tests {
         let out = dir.join("out");
         std::fs::create_dir(&out).unwrap();
         for archive in [&one, &many] {
-            let done = Command::new("/usr/bin/ditto")
-                .args(["-x", "-k"])
-                .arg(archive)
-                .arg(&out)
-                .status();
-            assert!(done.unwrap().success());
+            let mut extract = if cfg!(target_os = "macos") {
+                let mut command = Command::new("/usr/bin/ditto");
+                command.args(["-x", "-k"]).arg(archive).arg(&out);
+                command
+            } else {
+                let mut command = Command::new("unzip");
+                command.args(["-q", "-o"]).arg(archive).arg("-d").arg(&out);
+                command
+            };
+            assert!(extract.status().unwrap().success());
             assert_eq!(
                 std::fs::read_to_string(out.join("夾/內.txt")).unwrap(),
                 "內容"

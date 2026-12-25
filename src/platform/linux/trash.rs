@@ -6,11 +6,11 @@
 use std::ffi::OsString;
 use std::fs::{self, DirBuilder, OpenOptions};
 use std::io::{Error, ErrorKind, Result, Write};
-use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt};
 use std::path::{Path, PathBuf};
 
 use super::copy::rename_exclusive;
+use super::xdg::encode;
 
 /// 移到垃圾桶；磁碟沒有垃圾桶時錯誤種類為 `Unsupported`。
 pub fn trash(path: &Path) -> Result<()> {
@@ -145,19 +145,6 @@ fn numbered(name: &OsString, number: u32) -> OsString {
         result.push(extension);
     }
     result
-}
-
-/// 規格要求路徑以網址的方式編碼。
-pub fn encode(path: &Path) -> String {
-    let mut text = String::new();
-    for &byte in path.as_os_str().as_bytes() {
-        if byte.is_ascii_alphanumeric() || b"/-_.~".contains(&byte) {
-            text.push(byte.into());
-        } else {
-            text.push_str(&format!("%{byte:02X}"));
-        }
-    }
-    text
 }
 
 #[cfg(test)]

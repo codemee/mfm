@@ -34,6 +34,8 @@ pub use self::linux::*;
 
 // macOS 與 Linux 共用的檔案操作；各系統不同的部分由 `native` 提供。
 #[cfg(not(windows))]
+mod compress;
+#[cfg(not(windows))]
 mod fileops;
 #[cfg(not(windows))]
 mod transfer;
@@ -50,7 +52,11 @@ pub fn dialog_open() -> bool {
     false
 }
 
-/// 預覽窗格裡文件（PDF、Office 等）的邊長。Linux 沒有系統圖示可退，圖都是內容，用看得清楚字的大小。
+/// 程式結束、視窗關閉之前呼叫；只有 Linux 有要先停下的工作。
+#[cfg(not(target_os = "linux"))]
+pub fn shutdown() {}
+
+/// 預覽窗格裡文件（PDF、Office 等）的邊長。Linux 的圖都是內容，用看得清楚字的大小。
 pub const DOCUMENT_PREVIEW: usize = if cfg!(target_os = "linux") { 1024 } else { 320 };
 
 /// 用系統預設程式開啟網址（Windows 的版本在 `windows` 模組）。
@@ -69,6 +75,7 @@ pub fn open_url(url: &str) {
 }
 
 /// 圖表（Mermaid）量字寬與繪字用的系統字型檔內容；`cjk` 取中文後備字型。
+#[cfg(not(target_os = "linux"))]
 pub fn diagram_font(cjk: bool) -> Option<Vec<u8>> {
     let candidates: &[&str] = match (cfg!(windows), cjk) {
         (true, false) => &[r"C:\Windows\Fonts\consola.ttf"],

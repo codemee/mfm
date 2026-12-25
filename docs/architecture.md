@@ -40,7 +40,7 @@ src/
    ├─ windows/      右鍵功能表、檔案操作、剪貼簿、拖放、圖示與縮圖、
    │                快速存取、自繪標題列的視窗行為
    ├─ macos/        同一組介面的 macOS 實作（見下方）
-   ├─ linux/        Linux 實作（進行中，見下方）
+   ├─ linux/        Linux 實作（見下方）
    ├─ transfer.rs、fileops.rs
    │                macOS 與 Linux 共用的複製、移動、刪除與改名
    └─ keys.rs       各平台的快捷鍵與提示文字
@@ -146,7 +146,7 @@ build.rs            Windows 內嵌圖示，macOS 內嵌 Info.plist
 
 ## Linux 整合要點
 
-開發中。右鍵功能表、和其他程式互通的剪貼簿、拖放與檔案圖示都還沒有實作。
+拖放還沒有實作。有些功能由外部程式提供，沒有安裝時只少那一項。
 
 | 檔案（`platform/linux/`） | 內容 |
 |---|---|
@@ -154,11 +154,42 @@ build.rs            Windows 內嵌圖示，macOS 內嵌 Info.plist
 | `trash.rs` | 移到垃圾桶 |
 | `thumbnail.rs` | 縮圖與預覽圖 |
 | `dialogs.rs` | 詢問、錯誤與進度，畫在 mfm 的介面裡 |
-| `clipboard.rs` | 只在 mfm 裡有效的檔案剪貼簿 |
+| `clipboard.rs` | 檔案剪貼簿的格式與目前內容 |
+| `wayland.rs`、`x11.rs` | 兩種視窗系統的剪貼簿 |
+| `context_menu.rs` | 右鍵功能表，畫在 mfm 的介面裡 |
+| `launch.rs` | 開啟檔案、找出適合的應用程式、呼叫系統的檔案管理員與終端機 |
+| `archive.rs` | 壓縮用的 `zip` 指令；流程在 `platform/compress.rs`，和 macOS 共用 |
+| `icons.rs` | 桌面圖示主題 |
+| `places.rs` | 磁碟與常用資料夾 |
+| `xdg.rs` | freedesktop.org 的檔案類型、資料夾位置與網址編碼 |
 
 - **檔案操作**：流程和 macOS 相同，改名用 `renameat2` 的 `RENAME_NOREPLACE`。btrfs、XFS 上直接共用區塊，稀疏檔案複製後仍是稀疏的。權限、時間與延伸屬性盡量保留，目標磁碟存不下時略過。
 - **垃圾桶**：依照 freedesktop.org 的 Trash 規格，和 GNOME、KDE 的檔案管理員共用。不跨磁碟搬動內容；磁碟上不能建立垃圾桶時，確認後才永久刪除。
-- **剪貼簿**：複製或剪下時，同時把路徑以文字放進系統剪貼簿。貼上時比對文字，不同就表示之後複製過別的東西，不會貼出舊的檔案。
+- **剪貼簿**：和「檔案」、Dolphin 互通，複製與剪下都分得出來。
+
+  | 格式 | 用途 |
+  |---|---|
+  | `x-special/gnome-copied-files` | GNOME 系列，含複製或剪下 |
+  | `text/uri-list` | 各程式通用的檔案清單 |
+  | `application/x-kde-cutselection` | KDE 標示剪下 |
+  | `text/plain` 等 | 貼到文字編輯器時是路徑 |
+
+  - Wayland 只讓取得焦點的連線使用剪貼簿，所以共用 winit 的連線，事件排在自己的佇列。連線關閉前要先呼叫 `platform::shutdown` 停下背景執行緒。
+  - X11 另開一條連線，用 XFixes 得知內容改變。
+  - 內容一改變就在背景讀好；貼上時最多等 2 秒。
+- **右鍵功能表**：Linux 沒有各桌面共通的檔案功能表，由 egui 繪製。
+
+  | 項目 | 做法 |
+  |---|---|
+  | 打開檔案的應用程式 | 讀取 `mimeapps.list`、`mimeinfo.cache` 與 `.desktop` 檔；不列出要在終端機執行的程式 |
+  | 其他… | `org.freedesktop.portal.OpenURI` |
+  | 在系統檔案管理員中打開／顯示、內容 | `org.freedesktop.FileManager1` |
+  | 在終端機中打開 | 依序找 `xdg-terminal-exec`、Ptyxis、GNOME 終端機、Konsole 等 |
+  | 壓縮 | `zip` 程式 |
+
+- **圖示**：依圖示主題規格找檔案，先看目前的主題，再看它繼承的主題。主題名稱由 `gsettings` 取得，改變後重新開啟 mfm 才會更新。
+- **側邊欄**：磁碟來自 `/proc/self/mounts`，只列根目錄、`/media`、`/mnt` 等使用者的磁碟，以及在「檔案」裡連線的網路磁碟（`$XDG_RUNTIME_DIR/gvfs`）；還沒掛載的不列出。快速存取是家目錄、XDG 使用者資料夾，以及「檔案」的書籤。
+- **圖表字型**：先找 DejaVu Sans Mono 與 Noto Sans CJK，沒有時用 `fc-match` 詢問系統。
 - **標題列**：和 Windows 一樣拿掉系統標題列自繪，做法與 FEditor 相同。視窗四周 5 點寬的區域負責縮放，按下去交給視窗管理員（`chrome::resize_edges`）。
 - **縮圖與預覽**：
 

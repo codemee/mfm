@@ -39,7 +39,7 @@ src/
    ├─ windows/      context menu, file operations, clipboard, drag and drop, icons,
    │                Quick access, window behavior for the custom title bar
    ├─ macos/        the same interface implemented for macOS (see below)
-   ├─ linux/        Linux implementation (in progress, see below)
+   ├─ linux/        Linux implementation (see below)
    ├─ transfer.rs, fileops.rs
    │                copy, move, delete and rename shared by macOS and Linux
    └─ keys.rs       shortcuts and their labels on each platform
@@ -145,7 +145,7 @@ The rows for the menu, file operations and dragging describe Windows. On macOS:
 
 ## Linux notes
 
-In progress. The context menu, a clipboard shared with other programs, drag and drop, and file icons are not implemented yet.
+Drag and drop is not implemented yet. Some features rely on external programs; if one is not installed, only that feature is lost.
 
 | File (`platform/linux/`) | Contents |
 |---|---|
@@ -153,11 +153,42 @@ In progress. The context menu, a clipboard shared with other programs, drag and 
 | `trash.rs` | Moving to the Trash |
 | `thumbnail.rs` | Thumbnails and preview images |
 | `dialogs.rs` | Questions, errors and progress, drawn inside mfm |
-| `clipboard.rs` | File clipboard that only works inside mfm |
+| `clipboard.rs` | File clipboard formats and current contents |
+| `wayland.rs`, `x11.rs` | Clipboards of the two window systems |
+| `context_menu.rs` | Context menu, drawn inside mfm |
+| `launch.rs` | Opening files, finding suitable applications, calling the system file manager and terminal |
+| `archive.rs` | The `zip` command for compressing; the flow is in `platform/compress.rs`, shared with macOS |
+| `icons.rs` | Desktop icon theme |
+| `places.rs` | Disks and common folders |
+| `xdg.rs` | freedesktop.org file types, folder locations and URI encoding |
 
 - **File operations**: same flow as macOS, with `renameat2` and `RENAME_NOREPLACE` for renaming. Blocks are shared on btrfs and XFS, and sparse files stay sparse. Permissions, times and extended attributes are kept where the target disk can store them.
 - **Trash**: follows the freedesktop.org Trash specification, shared with the GNOME and KDE file managers. Contents never move across disks; where a disk cannot have a Trash, items are deleted permanently only after confirmation.
-- **Clipboard**: copying or cutting also puts the paths on the system clipboard as text. Pasting compares that text; if it differs, something else was copied since and the old files are not pasted.
+- **Clipboard**: shared with GNOME Files and Dolphin, keeping copy and cut apart.
+
+  | Format | Purpose |
+  |---|---|
+  | `x-special/gnome-copied-files` | GNOME family, includes copy or cut |
+  | `text/uri-list` | File list understood by most programs |
+  | `application/x-kde-cutselection` | How KDE marks a cut |
+  | `text/plain` and others | Paths, when pasted into a text editor |
+
+  - Wayland only lets the focused connection use the clipboard, so mfm shares winit's connection and queues events separately. `platform::shutdown` must stop the background thread before the connection closes.
+  - On X11 mfm opens its own connection and learns about changes through XFixes.
+  - Contents are read in the background as soon as they change; pasting waits at most 2 seconds.
+- **Context menu**: Linux has no file menu common to all desktops, so it is drawn with egui.
+
+  | Item | How |
+  |---|---|
+  | Open with | Reads `mimeapps.list`, `mimeinfo.cache` and `.desktop` files; terminal programs are not listed |
+  | Other… | `org.freedesktop.portal.OpenURI` |
+  | Open / show in the system file manager, Properties | `org.freedesktop.FileManager1` |
+  | Open in Terminal | Tries `xdg-terminal-exec`, Ptyxis, GNOME Terminal, Konsole and others in order |
+  | Compress | The `zip` program |
+
+- **Icons**: found through the icon theme specification, in the current theme first and then in the themes it inherits. The theme name comes from `gsettings`; restart mfm after changing it.
+- **Sidebar**: disks come from `/proc/self/mounts`. Only the root, `/media`, `/mnt` and other user disks are listed, plus network disks connected in GNOME Files (`$XDG_RUNTIME_DIR/gvfs`); disks that are not mounted are left out. Quick access is the home folder, the XDG user folders and the GNOME Files bookmarks.
+- **Diagram fonts**: DejaVu Sans Mono and Noto Sans CJK first, otherwise `fc-match` is asked.
 - **Title bar**: the system title bar is removed and drawn by mfm, as on Windows and in FEditor. A 5-point zone around the window starts a resize through the window manager (`chrome::resize_edges`).
 - **Thumbnails and previews**:
 

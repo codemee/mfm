@@ -15,7 +15,8 @@ use std::time::{Duration, Instant};
 use image::{DynamicImage, ImageDecoder, ImageReader};
 
 use super::Pixels;
-use super::trash::encode;
+use super::icons;
+use super::xdg::{MimeTypes, data_dirs, file_uri};
 
 /// 外部程式沒有回應時，等這麼久就放棄。
 const TIMEOUT: Duration = Duration::from_secs(20);
@@ -28,9 +29,9 @@ pub fn is_online_only(_path: &Path) -> bool {
     false
 }
 
-/// 檔案類型的大圖示；尚未實作。
-pub fn large_icon(_path: &Path, _size: usize) -> Option<Pixels> {
-    None
+/// 檔案類型的大圖示，不讀取內容。
+pub fn large_icon(path: &Path, size: usize) -> Option<Pixels> {
+    icons::large_icon(path, size).map(|image| pixels(image, size))
 }
 
 /// 邊長不超過 `size` 的縮圖，預乘 alpha 的 RGBA。可能耗時，只能在背景執行緒呼叫。
@@ -138,37 +139,6 @@ fn run(command: &mut Command) -> bool {
     false
 }
 
-/// 系統的共用資料夾，使用者自己的在前。
-fn data_dirs() -> Vec<PathBuf> {
-    let system = std::env::var_os("XDG_DATA_DIRS")
-        .filter(|dirs| !dirs.is_empty())
-        .unwrap_or_else(|| "/usr/local/share:/usr/share".into());
-    directories::BaseDirs::new()
-        .map(|dirs| dirs.data_dir().to_path_buf())
-        .into_iter()
-        .chain(std::env::split_paths(&system))
-        // 有些環境變數漏了系統的資料夾
-        .chain(["/usr/share".into()])
-        .collect()
-}
-
-/// 副檔名對應的 MIME 類型（shared-mime-info 的 `globs2`，每行是「權重:類型:*.副檔名」）。
-fn mime_types(globs: &str) -> HashMap<String, Vec<String>> {
-    let mut types: HashMap<String, Vec<String>> = HashMap::new();
-    for line in globs.lines().filter(|l| !l.starts_with('#')) {
-        let mut fields = line.split(':').skip(1);
-        if let (Some(mime), Some(glob)) = (fields.next(), fields.next())
-            && let Some(extension) = glob.strip_prefix("*.")
-        {
-            types
-                .entry(extension.to_lowercase())
-                .or_default()
-                .push(mime.to_owned());
-        }
-    }
-    types
-}
-
 /// 縮圖程式的設定檔：能處理的類型與要執行的指令。
 fn thumbnailer(entry: &str) -> Option<(Vec<&str>, &str)> {
     let value = |key: &str| {
@@ -181,12 +151,11 @@ fn thumbnailer(entry: &str) -> Option<(Vec<&str>, &str)> {
     Some((types.collect(), value("Exec")?))
 }
 
-/// 副檔名對應的縮圖指令。
+/// 檔案類型對應的縮圖指令。
 fn commands() -> &'static HashMap<String, Vec<String>> {
     static COMMANDS: OnceLock<HashMap<String, Vec<String>>> = OnceLock::new();
     COMMANDS.get_or_init(|| {
         let mut by_type: HashMap<String, Vec<String>> = HashMap::new();
-        let mut types: HashMap<String, Vec<String>> = HashMap::new();
         for dir in data_dirs() {
             for file in fs::read_dir(dir.join("thumbnailers"))
                 .into_iter()
@@ -206,39 +175,25 @@ fn commands() -> &'static HashMap<String, Vec<String>> {
                     }
                 }
             }
-            if let Ok(globs) = fs::read_to_string(dir.join("mime/globs2")) {
-                for (extension, mimes) in mime_types(&globs) {
-                    types.entry(extension).or_default().extend(mimes);
-                }
-            }
         }
-        types
-            .into_iter()
-            .filter_map(|(extension, mimes)| {
-                let commands: Vec<String> = mimes
-                    .iter()
-                    .filter_map(|mime| by_type.get(mime))
-                    .flatten()
-                    .cloned()
-                    .collect();
-                (!commands.is_empty()).then_some((extension, commands))
-            })
-            .collect()
+        by_type
     })
 }
 
 /// 用系統安裝的縮圖程式產生。
 fn system(path: &Path, extension: &str, size: usize) -> Option<DynamicImage> {
-    let commands = commands().get(extension)?;
+    let types = MimeTypes::get().of_extension(extension);
+    let mut commands = types.iter().filter_map(|t| commands().get(t)).flatten();
+    let first = commands.next()?;
     let scratch = Scratch::new()?;
     let output = scratch.0.join("thumbnail.png");
-    commands.iter().find_map(|command| {
+    std::iter::once(first).chain(commands).find_map(|command| {
         let mut words = command.split_whitespace();
         let mut command = Command::new(words.next()?);
         for word in words {
             match word {
                 "%s" => command.arg(size.to_string()),
-                "%u" => command.arg(format!("file://{}", encode(path))),
+                "%u" => command.arg(file_uri(path)),
                 "%i" => command.arg(path),
                 "%o" => command.arg(&output),
                 word => command.arg(word),
@@ -305,9 +260,9 @@ fn office(path: &Path, size: usize) -> Option<DynamicImage> {
     }
     let scratch = Scratch::new()?;
     // 用自己的設定，不影響使用者正開著的 LibreOffice，也不會執行文件裡的巨集
-    let profile = encode(&dirs.cache_dir().join("libreoffice"));
+    let profile = file_uri(&dirs.cache_dir().join("libreoffice"));
     let converted = run(Command::new("soffice")
-        .arg(format!("-env:UserInstallation=file://{profile}"))
+        .arg(format!("-env:UserInstallation={profile}"))
         .args([
             "--headless",
             "--norestore",
@@ -369,9 +324,6 @@ mod tests {
 
     #[test]
     fn reads_system_tables() {
-        let types = mime_types("# 註解\n50:application/pdf:*.pdf\n50:text/x-c:*.C:cs\n");
-        assert_eq!(types["pdf"], ["application/pdf"]);
-        assert_eq!(types["c"], ["text/x-c"]);
         let entry = "[Thumbnailer Entry]\nTryExec=x\nExec=x -s %s %u %o\nMimeType=a/b;c/d;\n";
         assert_eq!(
             thumbnailer(entry),

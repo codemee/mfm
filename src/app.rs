@@ -1379,6 +1379,7 @@ impl eframe::App for App {
 
     fn on_exit(&mut self) {
         self.save();
+        platform::shutdown();
     }
 }
 
