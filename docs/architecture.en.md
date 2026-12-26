@@ -144,6 +144,7 @@ The rows for the menu, file operations and dragging describe Windows. On macOS:
   - The `MfmManaged` marker in the key tells whether the option is on. A key without it belongs to another program and is left alone.
   - The previous default verb is kept in `MfmPrevious` and put back when the option is turned off.
   - At startup the location is updated only if the registered program no longer exists, so running another copy of mfm does not change the setting.
+- **`Win+E`** (`win_e.rs`): newer versions of Windows 11 (confirmed on build 26300) open File Explorer directly and ignore the key above. While mfm is open and the option is on, a low-level keyboard hook intercepts the shortcut. The hook has its own thread so that a busy interface does not slow down the keyboard system-wide. mfm then sends an unassigned key registered as a hotkey: only a program that receives a hotkey may bring a window to the front, and releasing Win does not open the Start menu. The raw keyboard input registered by winit would disable the hook while mfm is in front, so mfm removes that registration.
 - **Handing over to an open window** (`handoff.rs`): when started with a folder or `--show`, mfm looks for its main windows from top to bottom by a window property, sends the path with `WM_COPYDATA` and exits. A mutex is held during startup so that opening several folders at once does not open several windows. `--window`, used to restore windows, is never handed over.
 
 ## macOS notes

@@ -11,6 +11,7 @@ mod icons;
 mod pidl;
 mod quickaccess;
 mod thumbnail;
+mod win_e;
 mod winicon;
 
 use std::os::windows::ffi::OsStrExt;

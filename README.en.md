@@ -142,10 +142,11 @@ On Windows and Linux, mfm can take over opening folders: click `⋯` at the top 
 
 | System | Opens in mfm | Stays the same |
 |---|---|---|
-| Windows | Folders, drives and folder shortcuts double-clicked on the desktop or in File Explorer; folders opened by other programs; `Win+E` | The desktop and taskbar, including the File Explorer icon on it; items that are not real folders, such as This PC and the Recycle Bin; programs that run `explorer.exe` directly, and commands that select a file, such as "Show in File Explorer" |
+| Windows | Folders, drives and folder shortcuts double-clicked on the desktop or in File Explorer; folders opened by other programs; `Win+E` (see below) | The desktop and taskbar, including the File Explorer icon on it; items that are not real folders, such as This PC and the Recycle Bin; programs that run `explorer.exe` directly, and commands that select a file, such as "Show in File Explorer" |
 | Linux | Folders opened by other programs | Files itself; commands that select a file, such as "Show in folder" |
 
 - If an mfm window is open, the folder opens in a new tab of the window you used last. Otherwise a new window opens.
+- `Win+E` brings mfm to the front. On newer versions of Windows 11 this works only while mfm is open: with no mfm window, or when pressed in a program running as administrator, File Explorer still opens.
 - On Linux this also adds mfm to the application menu, which is how the system finds it.
 - After moving mfm, run it once so that it can update its location.
 - Untick the option before deleting mfm. If you already deleted it on Windows, download mfm again, run it and untick the option.

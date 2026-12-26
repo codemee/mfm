@@ -5,6 +5,7 @@ use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicIsize, Ordering};
+use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::{
     CloseHandle, HANDLE, HWND, LPARAM, LRESULT, WAIT_ABANDONED, WAIT_OBJECT_0, WPARAM,
@@ -30,6 +31,8 @@ const STARTING: u32 = 10_000;
 /// 等待視窗回應多久，毫秒。
 const ANSWER: u32 = 5_000;
 
+const SETTING_INTERVAL: Duration = Duration::from_secs(4);
+
 static FOLDERS: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 /// 啟動期間握著的 mutex：同時開好幾個資料夾時，後面的等第一個視窗出現再交給它。
 static STARTUP: AtomicIsize = AtomicIsize::new(0);
@@ -52,6 +55,11 @@ pub fn hand_off(folder: Option<&Path>) -> bool {
         started();
     }
     sent
+}
+
+/// 把最近使用的 mfm 視窗帶到最前面。
+pub(super) fn show_latest() {
+    windows().into_iter().any(|window| send(window, None));
 }
 
 /// 主視窗已經可以接手，讓其他等待中的 mfm 繼續。要和 [`hand_off`] 在同一個執行緒呼叫。
@@ -152,8 +160,20 @@ pub(super) fn receive(window: HWND, lparam: LPARAM) -> Option<LRESULT> {
     Some(LRESULT(1))
 }
 
-/// 上次呼叫之後收到的資料夾。
+/// 設定可能由其他 mfm 視窗更改，隔一段時間看一次，決定要不要接手 `Win+E`。
+fn watch_setting() {
+    static CHECKED: Mutex<Option<Instant>> = Mutex::new(None);
+    if let Ok(mut checked) = CHECKED.lock()
+        && checked.is_none_or(|at| at.elapsed() >= SETTING_INTERVAL)
+    {
+        *checked = Some(Instant::now());
+        super::win_e::set(super::opens_folders() == Some(true));
+    }
+}
+
+/// 上次呼叫之後收到的資料夾；每一幀呼叫。
 pub fn take_folders(_ctx: &eframe::egui::Context) -> Vec<PathBuf> {
+    watch_setting();
     FOLDERS
         .lock()
         .map(|mut folders| std::mem::take(&mut *folders))

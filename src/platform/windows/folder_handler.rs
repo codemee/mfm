@@ -18,7 +18,7 @@ use crate::i18n::fill;
 
 const CLASSES: &str = r"Software\Classes";
 
-/// `Win+E` 所開啟的項目；工作列上的檔案總管圖示不經過這裡。
+/// `Win+E` 所開啟的項目，較新的 Windows 11 不看這裡（見 `win_e`）；工作列上的檔案總管圖示不經過這裡。
 const EXPLORER: &str = r"CLSID\{52205fd8-5dfb-447d-801a-d0b52f2e83e1}";
 
 /// 寫在機碼裡的標記，用來認出是 mfm 建立的。
@@ -283,6 +283,7 @@ pub fn set_opens_folders(on: bool) -> Result<(), String> {
         remove(CLASSES)
     };
     refresh();
+    super::win_e::set(is_ours(CLASSES, &VERBS[0]));
     result
 }
 
