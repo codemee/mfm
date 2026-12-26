@@ -31,30 +31,42 @@ pub struct Listing {
 fn read(path: &Path) -> std::io::Result<Vec<Entry>> {
     let mut out = Vec::new();
     for item in std::fs::read_dir(path)? {
-        let Ok(item) = item else { continue };
-        // Windows 上 DirEntry::metadata 不需額外的系統呼叫
-        let Ok(mut meta) = item.metadata() else {
-            continue;
-        };
-        let path = item.path();
-        let name = item.file_name().to_string_lossy().into_owned();
-        let hidden = platform::is_hidden(&name, &meta);
-        // 符號連結與目錄連接點：是否為資料夾看它指向的目標
-        if meta.file_type().is_symlink()
-            && let Ok(target) = std::fs::metadata(&path)
-        {
-            meta = target;
-        }
-        out.push(Entry {
-            name,
-            is_dir: platform::is_folder(&path, &meta),
-            size: meta.len(),
-            modified: meta.modified().ok(),
-            hidden,
-            path,
-        });
+        out.extend(item.and_then(|item| entry_of(&item)));
     }
     Ok(out)
+}
+
+/// 列目錄時讀到的項目。
+pub fn entry_of(item: &std::fs::DirEntry) -> std::io::Result<Entry> {
+    // Windows 上 DirEntry::metadata 不需額外的系統呼叫
+    Ok(describe(item.path(), item.metadata()?))
+}
+
+/// 單獨讀取一個項目。
+pub fn entry(path: PathBuf) -> std::io::Result<Entry> {
+    let meta = path.symlink_metadata()?;
+    Ok(describe(path, meta))
+}
+
+/// `meta` 是項目本身的資訊，還沒有跟著符號連結走。
+fn describe(path: PathBuf, mut meta: std::fs::Metadata) -> Entry {
+    let name = path.file_name().unwrap_or_default();
+    let name = name.to_string_lossy().into_owned();
+    let hidden = platform::is_hidden(&name, &meta);
+    // 符號連結與目錄連接點：是否為資料夾看它指向的目標
+    if meta.file_type().is_symlink()
+        && let Ok(target) = std::fs::metadata(&path)
+    {
+        meta = target;
+    }
+    Entry {
+        name,
+        is_dir: platform::is_folder(&path, &meta),
+        size: meta.len(),
+        modified: meta.modified().ok(),
+        hidden,
+        path,
+    }
 }
 
 /// 資料夾樹的節點。

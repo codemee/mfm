@@ -230,10 +230,30 @@ Drag the dividers in the details list to resize columns; double-click a divider 
 
 ![instant filter](docs/images/filter.png)
 
-- Press ![filter](docs/images/icon-search.png) or `Ctrl+F` and type to filter the current folder (subfolders are not searched).
+- Press ![filter](docs/images/icon-search.png) or `Ctrl+F` and type to filter the current folder (to include subfolders, see [Searching subfolders](#searching-subfolders)).
 - With several words separated by spaces, all must match; case is ignored.
 - `Enter` selects the first match, `Esc` clears the filter.
 - Items filtered out are deselected, so deleting never touches files you cannot see.
+
+## Searching subfolders
+
+![searching subfolders](docs/images/search.en.png)
+
+Press `Ctrl+Shift+F` (`⇧⌘F` on macOS), or ![include subfolders](docs/images/icon-subfolders.png) next to the filter box, and type a name to search subfolders as well.
+
+| To | Do this |
+|---|---|
+| Go to the folder a file is in | Click its Location, or select it and press `Ctrl+Enter` |
+| Return to the results | Back |
+| Filter only the current folder again | Press ![include subfolders](docs/images/icon-subfolders.png) again, or `Ctrl+F` |
+| End the search | `Esc` |
+
+- Only file and folder names are searched, not file contents. Multiple words and letter case work as in the instant filter.
+- Results can be opened, previewed, renamed, copied, deleted or dragged elsewhere.
+- Hidden items are left out unless you show them with `Ctrl+H`.
+- At most 10,000 items are listed. The status bar says so when there are more; type more to narrow the search.
+- Results do not update when other programs add or delete files. Press `F5` to search again.
+- Folders behind shortcuts or symbolic links are not entered.
 
 ## Sidebar
 
@@ -420,7 +440,8 @@ Drop onto another pane, a folder, a tab, the path bar or the sidebar, or drag to
 - Linux: middle-click does not paste text.
 - Linux: corners stay rounded when the window is tiled to half the screen, and there is no window shadow on X11.
 - Linux: the sidebar lists mounted drives only, and a new system icon theme shows up after restarting mfm.
-- No recursive search, and no browsing of FTP or archive contents.
+- Only names can be searched, not file contents.
+- No browsing of FTP or archive contents.
 
 ## License
 

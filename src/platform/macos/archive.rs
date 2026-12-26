@@ -25,7 +25,7 @@ pub fn command(paths: &[PathBuf], folder: &Path, output: &Path) -> Result<Comman
         .arg("-C")
         .arg(folder)
         .arg("--");
-    for name in paths.iter().filter_map(|p| p.file_name()) {
+    for name in paths.iter().filter_map(|p| p.strip_prefix(folder).ok()) {
         // 加上 `./`，`@` 或 `-` 開頭的檔名才不會被當成參數
         let mut item = OsString::from("./");
         item.push(name);

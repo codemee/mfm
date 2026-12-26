@@ -21,6 +21,8 @@ pub enum Action {
     /// 顯示某個資料夾的系統右鍵功能表（快速存取的釘選等）。
     SystemMenu(PathBuf),
     TogglePreview,
+    /// 切換到項目所在的資料夾並選取它。
+    Locate(PathBuf),
     OpenInNewTab(PathBuf),
     /// 開始拖曳該頁籤選取的項目。
     StartDrag(u64),

@@ -172,7 +172,15 @@ pub fn show(
                     start_marquee |= item_input(
                         &response, tab, &visible, index, modifiers, selected, on_handle, actions,
                     );
-                    response.on_hover_text(&entry.name);
+                    // 圖示檢視沒有欄位，搜尋結果的位置寫在提示裡
+                    let mut hint = entry.name.clone();
+                    if tab.is_search() {
+                        let location = tab.location(&entry);
+                        if !location.is_empty() {
+                            hint = format!("{hint}\n{location}");
+                        }
+                    }
+                    response.on_hover_text(hint);
                 }
             }
         });
