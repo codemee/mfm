@@ -2,6 +2,8 @@
 //!
 //! `TrackPopupMenuEx` 是 modal 迴圈，不能在 egui 的事件處理中呼叫；第三方擴充功能也可能卡住。
 //! 因此整個功能表跑在專屬的 STA 執行緒上，由一個隱藏視窗當擁有者。
+//!
+//! 刪除、貼上與新增資料夾改由 mfm 執行，才能用 `Ctrl+Z` 復原；其餘指令交給系統。
 
 use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
@@ -11,6 +13,7 @@ use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::System::Com::IBindCtx;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Ole::OleInitialize;
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_SHIFT};
 use windows::Win32::UI::Shell::Common::ITEMIDLIST;
 use windows::Win32::UI::Shell::{
     CMF_CANRENAME, CMF_EXPLORE, CMF_EXTENDEDVERBS, CMF_NORMAL, CMINVOKECOMMANDINFO,
@@ -27,8 +30,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::{Interface, PCSTR, PCWSTR, PSTR, Result, w};
 
 use super::pidl::Pidl;
-use super::wide;
-use crate::platform::MenuTarget;
+use super::{clipboard, wide};
+use crate::platform::{self, MenuTarget};
 
 const WM_SHOW_MENU: u32 = WM_APP + 1;
 const FIRST_ID: u32 = 1;
@@ -156,12 +159,22 @@ unsafe extern "system" fn window_proc(
                     origin,
                     done,
                 } = *request;
-                let rename =
+                let chosen =
                     unsafe { track(window, &target, extended, at, HWND(origin as *mut _)) }
-                        .unwrap_or(false);
+                        .unwrap_or(Chosen::Handled);
                 ACTIVE.set(None);
                 BUSY.set(false);
-                done(rename);
+                let finished = |done: Done| Box::new(move || done(false));
+                match chosen {
+                    Chosen::Handled => done(false),
+                    Chosen::Rename => done(true),
+                    Chosen::Delete { paths, permanent } => {
+                        platform::delete(paths, permanent, finished(done));
+                    }
+                    Chosen::Paste { paths, folder, cut } => {
+                        platform::transfer(paths, folder, cut, finished(done));
+                    }
+                }
             }
             LRESULT(0)
         }
@@ -244,7 +257,7 @@ unsafe fn track(
     extended: bool,
     at: POINT,
     origin: HWND,
-) -> Result<bool> {
+) -> Result<Chosen> {
     unsafe {
         let (menu, folder) = context_menu_for(window, target)?;
         let popup = CreatePopupMenu()?;
@@ -266,12 +279,12 @@ unsafe fn track(
             .0 as u32;
             let _ = PostMessageW(Some(window), WM_NULL, WPARAM(0), LPARAM(0));
             if id >= FIRST_ID {
-                if is_rename(&menu, id - FIRST_ID) {
-                    return Ok(true);
+                if let Some(chosen) = own_command(&verb(&menu, id - FIRST_ID), target) {
+                    return Ok(chosen);
                 }
                 invoke(&menu, window, id - FIRST_ID, &folder, at)?;
             }
-            Ok(false)
+            Ok(Chosen::Handled)
         })();
         let _ = DestroyMenu(popup);
         // 指令若開了自己的視窗（例如「內容」），不要搶走它的焦點
@@ -282,8 +295,67 @@ unsafe fn track(
     }
 }
 
-/// 選到的指令是否為「重新命名」。它需要檢視元件配合，不能直接執行。
-unsafe fn is_rename(menu: &IContextMenu, offset: u32) -> bool {
+/// 功能表選到的指令。
+enum Chosen {
+    /// 沒有選，或已經處理完。
+    Handled,
+    Rename,
+    Delete {
+        paths: Vec<PathBuf>,
+        permanent: bool,
+    },
+    Paste {
+        paths: Vec<PathBuf>,
+        folder: PathBuf,
+        cut: bool,
+    },
+}
+
+/// 由 mfm 自己執行的指令；`None` 表示交給系統。
+fn own_command(verb: &str, target: &MenuTarget) -> Option<Chosen> {
+    match (verb.to_ascii_lowercase().as_str(), target) {
+        // 需要檢視元件配合，不能直接執行
+        ("rename", _) => Some(Chosen::Rename),
+        ("delete", MenuTarget::Items(paths)) => Some(Chosen::Delete {
+            paths: paths.clone(),
+            permanent: unsafe { GetKeyState(i32::from(VK_SHIFT.0)) } < 0,
+        }),
+        ("paste", _) => {
+            let folder = match target {
+                MenuTarget::Background(folder) => folder,
+                MenuTarget::Items(paths) => match paths.as_slice() {
+                    [folder] if folder.is_dir() => folder,
+                    _ => return None,
+                },
+            };
+            // 剪貼簿裡不是一般檔案時（壓縮檔內容、郵件附件）交給系統
+            let (paths, cut) = clipboard::clipboard_get()?;
+            if paths.is_empty() {
+                return None;
+            }
+            // 剪下後貼回原處等於沒有動作
+            if cut && paths.iter().all(|p| p.parent() == Some(folder.as_path())) {
+                return Some(Chosen::Handled);
+            }
+            if cut {
+                clipboard::clipboard_clear();
+            }
+            Some(Chosen::Paste {
+                paths,
+                folder: folder.clone(),
+                cut,
+            })
+        }
+        // 建立失敗時（例如需要系統管理員權限）交給系統
+        ("newfolder", MenuTarget::Background(folder)) => platform::create_folder(folder)
+            .ok()
+            .map(|_| Chosen::Handled),
+        _ => None,
+    }
+}
+
+/// 指令的內部名稱，不受介面語言影響；沒有時為空字串。
+unsafe fn verb(menu: &IContextMenu, offset: u32) -> String {
     let mut verb = [0u16; 64];
     let found = unsafe {
         menu.GetCommandString(
@@ -294,7 +366,11 @@ unsafe fn is_rename(menu: &IContextMenu, offset: u32) -> bool {
             verb.len() as u32,
         )
     };
-    found.is_ok() && String::from_utf16_lossy(&verb).trim_end_matches('\0') == "rename"
+    if found.is_err() {
+        return String::new();
+    }
+    let length = verb.iter().position(|&c| c == 0).unwrap_or(verb.len());
+    String::from_utf16_lossy(&verb[..length])
 }
 
 unsafe fn invoke(
@@ -322,7 +398,7 @@ unsafe fn invoke(
 
 #[cfg(test)]
 mod tests {
-    use windows::Win32::UI::WindowsAndMessaging::GetMenuItemCount;
+    use windows::Win32::UI::WindowsAndMessaging::{GetMenuItemCount, GetMenuItemID};
 
     use super::*;
 
@@ -343,10 +419,18 @@ mod tests {
                 MenuTarget::Items(vec![a, b]),
                 MenuTarget::Background(dir.clone()),
             ] {
+                let items = matches!(target, MenuTarget::Items(_));
                 let (menu, _) = context_menu_for(window, &target).unwrap();
                 let popup = CreatePopupMenu().unwrap();
                 fill(&menu, popup, false, false).unwrap();
                 assert!(GetMenuItemCount(Some(popup)) > 2);
+                // 「刪除」要認得出來，才會由 mfm 執行
+                let verbs: Vec<String> = (0..GetMenuItemCount(Some(popup)))
+                    .map(|i| GetMenuItemID(popup, i))
+                    .filter(|id| (FIRST_ID..=LAST_ID).contains(id))
+                    .map(|id| verb(&menu, id - FIRST_ID))
+                    .collect();
+                assert_eq!(verbs.iter().any(|v| v == "delete"), items, "{verbs:?}");
                 DestroyMenu(popup).unwrap();
             }
         }

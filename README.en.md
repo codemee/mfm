@@ -396,8 +396,18 @@ Finder's menu cannot be embedded in other programs, so mfm provides similar entr
 | Move to Recycle Bin / Trash | `Delete` | `⌘⌫` |
 | Delete permanently | `Shift+Delete` | `⌥⌘⌫` |
 | Rename | `F2` | `F2` |
+| Undo a file operation | `Ctrl+Z` | `⌘Z` |
 | New folder | `Ctrl+Shift+N` | `⇧⌘N` |
 | Show hidden items | `Ctrl+H` | `⇧⌘.` |
+
+### Undo
+
+`Ctrl+Z` undoes moving, copying, renaming, deleting and creating folders. Press it again to go further back, up to 100 operations.
+
+- Undoing a copy or a new folder moves the extra items to the Recycle Bin (Trash); nothing is deleted permanently.
+- If something else now has the original name, it is never overwritten silently.
+- Permanent deletion cannot be undone. On Windows, a file you chose to replace cannot be brought back either.
+- Only operations done in mfm can be undone, and only until mfm is closed. Commands that other programs add to the context menu are not included.
 
 ### Drag and drop
 

@@ -32,7 +32,7 @@ pub use clipboard::{
 };
 pub use context_menu::ContextMenu;
 pub use dragdrop::start_drag;
-pub(super) use fileops::{trash, with_pool};
+pub(super) use fileops::{trash, untrashed, with_pool};
 pub use hook::take_paste_request;
 pub use icons::{file_icon, shell_info};
 pub use places::{drives, quick_access};
