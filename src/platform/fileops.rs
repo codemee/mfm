@@ -1,4 +1,4 @@
-//! 移到垃圾桶、永久刪除、複製、搬移與重新命名（macOS 與 Linux 共用）。每個操作在自己的執行緒上執行，
+//! 移到垃圾桶、永久刪除、複製、搬移、重新命名與復原（macOS 與 Linux 共用）。每個操作在自己的執行緒上執行，
 //! 介面（進度、同名衝突、錯誤）由各系統的 `dialogs` 顯示。
 
 use std::collections::HashMap;
@@ -8,8 +8,9 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use super::native::copy::rename_exclusive;
-use super::native::{dialogs, trash, with_pool};
-use super::transfer::{self as engine, Answer, Job, Kind, Progress, display_name};
+use super::native::{dialogs, trash, untrashed, with_pool};
+use super::transfer::{self as engine, Answer, Cancelled, Job, Kind, Progress, display_name};
+use super::undo::{self, Step};
 use crate::i18n::{fill, t};
 
 type Done = Box<dyn FnOnce() + Send>;
@@ -59,8 +60,9 @@ fn remove_all(paths: &[PathBuf]) {
 pub(super) fn compress(paths: Vec<PathBuf>, done: Done) {
     let work = move || {
         let result = with_progress("正在壓縮", |p| super::compress::compress(&paths, p));
-        if let Err(error) = result {
-            dialogs::message(t("無法壓縮").to_owned(), error.to_string());
+        match result {
+            Ok(file) => undo::record(file.map(Step::Created).into_iter().collect()),
+            Err(error) => dialogs::message(t("無法壓縮").to_owned(), error.to_string()),
         }
     };
     spawn(work, done);
@@ -74,9 +76,12 @@ pub(super) fn new_folder(parents: Vec<PathBuf>, done: Done) {
             if target.symlink_metadata().is_ok() {
                 target = engine::unique(&target, true, false);
             }
-            if let Err(error) = std::fs::create_dir(&target) {
-                let title = t("無法新增資料夾").to_owned();
-                dialogs::message(title, error.to_string());
+            match std::fs::create_dir(&target) {
+                Ok(()) => undo::record(vec![Step::Created(target)]),
+                Err(error) => {
+                    let title = t("無法新增資料夾").to_owned();
+                    dialogs::message(title, error.to_string());
+                }
             }
         }
     };
@@ -98,6 +103,7 @@ pub fn delete(paths: Vec<PathBuf>, permanent: bool, done: Done) {
         }
         let mut errors = Vec::new();
         let mut unsupported = Vec::new();
+        let mut steps = Vec::new();
         with_progress("正在移到垃圾桶", |progress| {
             for path in &paths {
                 if progress.cancelled() {
@@ -105,12 +111,16 @@ pub fn delete(paths: Vec<PathBuf>, permanent: bool, done: Done) {
                 }
                 progress.set_name(path);
                 match trash(path) {
-                    Ok(()) => {}
+                    Ok(bin) => steps.push(Step::Trashed {
+                        from: path.clone(),
+                        bin,
+                    }),
                     Err(e) if e.kind() == ErrorKind::Unsupported => unsupported.push(path.clone()),
                     Err(e) => errors.push((path.clone(), e.to_string())),
                 }
             }
         });
+        undo::record(steps);
         dialogs::report("有些項目無法移到垃圾桶", &errors);
         if !unsupported.is_empty()
             && confirm_removal(&unsupported, "這個磁碟沒有垃圾桶，刪除後無法復原。")
@@ -119,6 +129,26 @@ pub fn delete(paths: Vec<PathBuf>, permanent: bool, done: Done) {
         }
     };
     spawn(work, done);
+}
+
+/// 撞名時詢問；「套用到其他同名項目」依種類分開記：取代檔案不代表同意合併資料夾。
+fn ask_conflicts() -> impl FnMut(&Path, &Path, Kind) -> Answer {
+    let mut remembered: HashMap<&'static str, Answer> = HashMap::new();
+    move |source, target, kind| {
+        let key = match kind {
+            Kind::File => "file",
+            Kind::Folder => "folder",
+            Kind::Mixed => "mixed",
+        };
+        if let Some(&answer) = remembered.get(key) {
+            return answer;
+        }
+        let (answer, all) = dialogs::ask_conflict(source, target, kind);
+        if all {
+            remembered.insert(key, answer);
+        }
+        answer
+    }
 }
 
 pub fn transfer(paths: Vec<PathBuf>, folder: PathBuf, moving: bool, done: Done) {
@@ -133,31 +163,16 @@ pub fn transfer(paths: Vec<PathBuf>, folder: PathBuf, moving: bool, done: Done) 
                 let total = engine::measure(&paths, progress);
                 progress.total.store(total, Ordering::Relaxed);
             }
-            // 「套用到其他同名項目」依種類分開記：取代檔案不代表同意合併資料夾
-            let mut remembered: HashMap<&'static str, Answer> = HashMap::new();
-            let mut ask = |source: &Path, target: &Path, kind: Kind| {
-                let key = match kind {
-                    Kind::File => "file",
-                    Kind::Folder => "folder",
-                    Kind::Mixed => "mixed",
-                };
-                if let Some(&answer) = remembered.get(key) {
-                    return answer;
-                }
-                let (answer, all) = dialogs::ask_conflict(source, target, kind);
-                if all {
-                    remembered.insert(key, answer);
-                }
-                answer
-            };
             let mut job = Job {
                 progress,
-                ask: &mut ask,
+                ask: &mut ask_conflicts(),
                 trash: &trash,
                 errors: Vec::new(),
+                steps: Vec::new(),
             };
             // 取消時已經完成的項目保留，沒做完的不留下痕跡
             let _ = job.run(&paths, &folder, moving);
+            undo::record(job.steps);
             job.errors
         });
         let title = if moving {
@@ -216,7 +231,10 @@ pub fn rename(path: PathBuf, name: String, done: Done) {
             return;
         }
         match rename_item(&path, &name) {
-            Ok(()) => {}
+            Ok(()) => undo::record(vec![Step::Moved {
+                to: path.with_file_name(&name),
+                from: path,
+            }]),
             Err(e) if e.kind() == ErrorKind::AlreadyExists => {
                 dialogs::message(title(), t("這個位置已經有同名的項目。").to_owned());
             }
@@ -226,9 +244,240 @@ pub fn rename(path: PathBuf, name: String, done: Done) {
     spawn(work, done);
 }
 
+/// 復原最近一次檔案操作。
+pub fn undo(done: Done) {
+    let work = || {
+        undo::latest(|steps| {
+            let (errors, unsupported) = with_progress("正在復原", |progress| {
+                let mut job = Job {
+                    progress,
+                    ask: &mut ask_conflicts(),
+                    trash: &trash,
+                    errors: Vec::new(),
+                    steps: Vec::new(),
+                };
+                let unsupported = revert(&mut job, steps);
+                (job.errors, unsupported)
+            });
+            dialogs::report("有些項目無法復原", &errors);
+            if !unsupported.is_empty()
+                && confirm_removal(&unsupported, "這個磁碟沒有垃圾桶，刪除後無法復原。")
+            {
+                remove_all(&unsupported);
+            }
+        });
+    };
+    spawn(work, done);
+}
+
+/// 倒著還原每個步驟，回傳因為磁碟沒有垃圾桶而還沒刪除的項目。
+fn revert(job: &mut Job, steps: Vec<Step>) -> Vec<PathBuf> {
+    // 搬回其他磁碟時要逐檔複製
+    let total: u64 = steps
+        .iter()
+        .filter_map(|step| match step {
+            Step::Moved { from, to } | Step::Trashed { from, bin: to } => Some((from, to)),
+            Step::Created(_) => None,
+        })
+        .filter_map(|(from, to)| {
+            let paths = std::slice::from_ref(to);
+            let folder = from.ancestors().skip(1).find(|p| p.exists())?;
+            engine::needs_copy(paths, folder, true).then(|| engine::measure(paths, job.progress))
+        })
+        .sum();
+    job.progress.total.store(total, Ordering::Relaxed);
+    let mut unsupported = Vec::new();
+    for step in steps.into_iter().rev() {
+        if job.progress.cancelled() {
+            break;
+        }
+        match step {
+            Step::Created(path) => {
+                job.progress.set_name(&path);
+                match (job.trash)(&path) {
+                    Ok(_) => {}
+                    Err(e) if e.kind() == ErrorKind::Unsupported => unsupported.push(path),
+                    Err(e) => job.errors.push((path, e.to_string())),
+                }
+            }
+            Step::Moved { from, to } => {
+                if put_back(job, &to, &from).is_err() {
+                    break;
+                }
+            }
+            Step::Trashed { from, bin } => match put_back(job, &bin, &from) {
+                Ok(true) => untrashed(&bin),
+                Ok(false) => {}
+                Err(Cancelled) => break,
+            },
+        }
+    }
+    unsupported
+}
+
+/// 把 `now` 搬回 `origin`；原來的位置有別的項目時詢問，不會直接覆蓋。
+fn put_back(job: &mut Job, now: &Path, origin: &Path) -> std::result::Result<bool, Cancelled> {
+    let prepared = now.symlink_metadata().and_then(|meta| {
+        // 合併資料夾之後，原本的資料夾已經刪除
+        if let Some(parent) = origin.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        Ok(meta)
+    });
+    let meta = match prepared {
+        Ok(meta) => meta,
+        Err(error) => {
+            job.errors.push((origin.to_path_buf(), error.to_string()));
+            return Ok(false);
+        }
+    };
+    // 改名改回去；只差大小寫時不能當成撞名
+    if now.parent() == origin.parent()
+        && let Some(name) = origin.file_name().and_then(|n| n.to_str())
+        && rename_item(now, name).is_ok()
+    {
+        return Ok(true);
+    }
+    job.place(now, origin.to_path_buf(), &meta, true)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 執行 `work` 之後復原，回傳復原時的錯誤數。垃圾桶用 `dir` 裡的資料夾代替。
+    fn undo_after(dir: &Path, answer: Answer, work: impl FnOnce(&mut Job)) -> usize {
+        let progress = Progress::default();
+        let bin = dir.join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        let mut job = Job {
+            progress: &progress,
+            ask: &mut |_, _, _| answer,
+            trash: &|path| {
+                let target = engine::unique(&bin.join(path.file_name().unwrap()), false, false);
+                std::fs::rename(path, &target).map(|()| target)
+            },
+            errors: Vec::new(),
+            steps: Vec::new(),
+        };
+        work(&mut job);
+        assert!(job.errors.is_empty(), "{:?}", job.errors);
+        let steps = std::mem::take(&mut job.steps);
+        assert!(revert(&mut job, steps).is_empty());
+        job.errors.len()
+    }
+
+    /// 資料夾裡所有檔案的相對路徑與內容。
+    fn tree(dir: &Path) -> Vec<(PathBuf, String)> {
+        let mut found = Vec::new();
+        let mut queue = vec![dir.to_path_buf()];
+        while let Some(folder) = queue.pop() {
+            for item in std::fs::read_dir(folder).unwrap() {
+                let path = item.unwrap().path();
+                if path.is_dir() {
+                    queue.push(path);
+                } else {
+                    let text = std::fs::read_to_string(&path).unwrap();
+                    found.push((path.strip_prefix(dir).unwrap().to_path_buf(), text));
+                }
+            }
+        }
+        found.sort();
+        found
+    }
+
+    /// 複製與搬移，連同取代、合併、保留兩者，復原後都要和原來一模一樣。
+    #[test]
+    fn undo_restores_everything() {
+        for moving in [false, true] {
+            for answer in [Answer::Overwrite, Answer::KeepBoth, Answer::Skip] {
+                let name = format!("mfm-undo-{moving}-{answer:?}-{}", std::process::id());
+                let dir = std::env::temp_dir().join(name);
+                let _ = std::fs::remove_dir_all(&dir);
+                let work = dir.join("work");
+                for (path, text) in [
+                    ("from/a.txt", "新"),
+                    ("from/only.txt", "o"),
+                    ("from/d/x.txt", "新 x"),
+                    ("from/d/sub/y.txt", "y"),
+                    ("to/a.txt", "舊"),
+                    ("to/d/x.txt", "舊 x"),
+                    ("to/d/z.txt", "z"),
+                ] {
+                    let path = work.join(path);
+                    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+                    std::fs::write(path, text).unwrap();
+                }
+                let work = work.canonicalize().unwrap();
+                let before = tree(&work);
+                let sources = ["a.txt", "only.txt", "d"].map(|n| work.join("from").join(n));
+                let errors = undo_after(&dir, answer, |job| {
+                    job.run(&sources, &work.join("to"), moving).unwrap();
+                    assert_ne!(tree(&work), before);
+                });
+                assert_eq!(errors, 0);
+                assert_eq!(tree(&work), before, "{moving} {answer:?}");
+                std::fs::remove_dir_all(dir).unwrap();
+            }
+        }
+    }
+
+    #[test]
+    fn undo_never_overwrites() {
+        let dir = std::env::temp_dir().join(format!("mfm-undo-taken-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (a, b) = (dir.join("a.txt"), dir.join("b.txt"));
+        std::fs::write(&b, "搬走的").unwrap();
+        std::fs::write(&a, "後來的").unwrap();
+        let step = |from: &Path, to: &Path| Step::Moved {
+            from: from.to_path_buf(),
+            to: to.to_path_buf(),
+        };
+        undo_after(&dir, Answer::KeepBoth, |job| job.steps.push(step(&a, &b)));
+        assert_eq!(std::fs::read_to_string(&a).unwrap(), "後來的");
+        assert_eq!(
+            std::fs::read_to_string(dir.join("a 2.txt")).unwrap(),
+            "搬走的"
+        );
+        // 只差大小寫的改名，以及已經不見的項目
+        rename_item(&a, "A.txt").unwrap();
+        let upper = dir.join("A.txt");
+        let errors = undo_after(&dir, Answer::Stop, |job| {
+            job.steps.push(step(&dir.join("x"), &dir.join("不見了")));
+            job.steps.push(step(&a, &upper));
+        });
+        assert_eq!(errors, 1);
+        let names: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert!(names.contains(&"a.txt".into()) && !names.contains(&"A.txt".into()));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// 經過真正的垃圾桶再放回來。
+    #[test]
+    fn undo_takes_items_out_of_the_trash() {
+        // 暫存資料夾可能在沒有垃圾桶的磁碟上
+        let base = directories::BaseDirs::new().unwrap();
+        let dir = base
+            .home_dir()
+            .join(format!(".mfm-undo-trash-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("mfm 復原測試.txt");
+        std::fs::write(&file, "內容").unwrap();
+        let bin = trash(&file).unwrap();
+        assert!(!file.exists());
+        undo_after(&dir, Answer::Stop, |job| {
+            job.steps.push(Step::Trashed {
+                from: file.clone(),
+                bin: bin.clone(),
+            });
+        });
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "內容");
+        assert!(bin.symlink_metadata().is_err());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn rename_never_overwrites() {

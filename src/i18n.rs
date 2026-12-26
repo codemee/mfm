@@ -504,6 +504,9 @@ const ENGLISH: &[(&str, &str)] = &[
         "The name cannot be blank or only dots.",
     ),
     ("名稱不能包含「/」。", "The name cannot contain “/”."),
+    ("正在復原", "Undoing"),
+    ("有些項目無法復原", "Some items could not be restored"),
+    ("復原檔案操作", "Undo file operation"),
     (
         "無法把「{old}」改名為「{new}」",
         "Cannot rename “{old}” to “{new}”",
@@ -587,6 +590,7 @@ mod tests {
             include_str!("views/pathbar.rs"),
             include_str!("platform/compress.rs"),
             include_str!("platform/fileops.rs"),
+            include_str!("platform/windows/fileops.rs"),
             include_str!("platform/linux/archive.rs"),
             include_str!("platform/linux/context_menu.rs"),
             include_str!("platform/linux/copy.rs"),

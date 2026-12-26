@@ -31,7 +31,7 @@ pub use clipboard::{
 };
 pub use context_menu::ContextMenu;
 pub use dragdrop::start_drag;
-pub use fileops::{delete, rename, transfer};
+pub use fileops::{delete, rename, transfer, undo};
 pub use frame::{max_button_hovered, set_max_button};
 pub use hook::take_paste_request;
 pub use icons::{drives, file_icon, shell_info};

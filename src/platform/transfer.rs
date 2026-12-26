@@ -15,6 +15,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use super::native::copy::{copy_data, copy_metadata, discard, rename_exclusive, settle};
 use super::native::is_package;
+use super::undo::Step;
 use crate::i18n::t;
 
 /// 背景工作與進度視窗共用的狀態。
@@ -88,9 +89,11 @@ pub struct Job<'a> {
     pub progress: &'a Progress,
     /// 撞名時詢問：（來源, 已經存在的項目, 種類）。
     pub ask: &'a mut dyn FnMut(&Path, &Path, Kind) -> Answer,
-    /// 把被取代的檔案移到垃圾桶。
-    pub trash: &'a dyn Fn(&Path) -> Result<()>,
+    /// 把被取代的檔案移到垃圾桶，回傳在垃圾桶裡的位置。
+    pub trash: &'a dyn Fn(&Path) -> Result<PathBuf>,
     pub errors: Vec<(PathBuf, String)>,
+    /// 已經完成的步驟，用來復原。
+    pub steps: Vec<Step>,
 }
 
 /// 同一個檔案（例如只差大小寫的名稱）。
@@ -175,6 +178,13 @@ pub fn needs_copy(paths: &[PathBuf], folder: &Path, moving: bool) -> bool {
 }
 
 impl Job<'_> {
+    fn moved(&mut self, from: &Path, to: &Path) {
+        self.steps.push(Step::Moved {
+            from: from.to_path_buf(),
+            to: to.to_path_buf(),
+        });
+    }
+
     fn fail(&mut self, path: &Path, error: impl ToString) -> Outcome {
         self.errors.push((path.to_path_buf(), error.to_string()));
         Ok(false)
@@ -236,7 +246,7 @@ impl Job<'_> {
     }
 
     /// 把 `source` 放到 `target`，撞名時詢問。
-    fn place(
+    pub fn place(
         &mut self,
         source: &Path,
         mut target: PathBuf,
@@ -272,7 +282,10 @@ impl Job<'_> {
             }
             if moving {
                 match rename_exclusive(source, &target) {
-                    Ok(()) => return Ok(true),
+                    Ok(()) => {
+                        self.moved(source, &target);
+                        return Ok(true);
+                    }
                     // 剛好有人建立了同名項目，回頭詢問
                     Err(e) if e.kind() == ErrorKind::AlreadyExists => continue,
                     Err(e) if e.raw_os_error() == Some(libc::EXDEV) => {}
@@ -280,11 +293,21 @@ impl Job<'_> {
                 }
             }
             let mut copied = Vec::new();
-            return match self.copy(source, &target, meta, &mut copied)? {
-                Some(true) if moving => Ok(self.remove_copied(copied)),
-                Some(complete) => Ok(complete),
+            let result = self.copy(source, &target, meta, &mut copied);
+            let whole = matches!(result, Ok(Some(true)));
+            if whole && moving {
+                self.moved(source, &target);
+                return Ok(self.remove_copied(copied));
+            }
+            // 沒有複製完的資料夾也要記，來源都還在
+            let partial = !matches!(result, Ok(None)) && meta.is_dir();
+            if (whole || partial) && target.symlink_metadata().is_ok() {
+                self.steps.push(Step::Created(target.clone()));
+            }
+            match result? {
+                Some(complete) => return Ok(complete),
                 None => continue,
-            };
+            }
         }
     }
 
@@ -379,8 +402,16 @@ impl Job<'_> {
             }
         };
         // 沒有垃圾桶的磁碟（網路磁碟等）直接取代；這是使用者明確選擇的
-        let result = match (self.trash)(target) {
-            Ok(()) => settle(&ready, target, rename_exclusive),
+        let trashed = (self.trash)(target);
+        let recoverable = trashed.is_ok();
+        let result = match trashed {
+            Ok(bin) => {
+                self.steps.push(Step::Trashed {
+                    from: target.to_path_buf(),
+                    bin,
+                });
+                settle(&ready, target, rename_exclusive)
+            }
             Err(_) => settle(&ready, target, |from, to| fs::rename(from, to)),
         };
         if let Err(error) = result {
@@ -388,6 +419,12 @@ impl Job<'_> {
                 discard(&ready);
             }
             return self.fail(source, error);
+        }
+        if moving {
+            self.moved(source, target);
+        } else if recoverable {
+            // 舊檔救不回來時不記，否則復原後兩個都不見
+            self.steps.push(Step::Created(target.to_path_buf()));
         }
         if moving && !direct {
             return Ok(self.remove_copied(copied));
@@ -557,8 +594,12 @@ mod tests {
                     asked += 1;
                     answer
                 },
-                trash: &|path| fs::rename(path, trash.join(path.file_name().unwrap())),
+                trash: &|path| {
+                    let bin = trash.join(path.file_name().unwrap());
+                    fs::rename(path, &bin).map(|()| bin)
+                },
                 errors: Vec::new(),
+                steps: Vec::new(),
             };
             let cancelled = job.run(sources, &self.0.join("to"), moving).is_err();
             let errors = job.errors.len();
@@ -698,6 +739,7 @@ mod tests {
             ask: &mut |_, _, _| Answer::Stop,
             trash: &|_| unreachable!(),
             errors: Vec::new(),
+            steps: Vec::new(),
         };
         fs::create_dir(s.0.join("to/sub")).unwrap();
         for moving in [false, true] {
@@ -720,6 +762,7 @@ mod tests {
             ask: &mut |_, _, _| Answer::Stop,
             trash: &|_| unreachable!(),
             errors: Vec::new(),
+            steps: Vec::new(),
         };
         assert!(
             job.run(std::slice::from_ref(&file), &s.0.join("to"), true)
@@ -741,6 +784,7 @@ mod tests {
             ask: &mut |_, _, _| Answer::Stop,
             trash: &|_| unreachable!(),
             errors: Vec::new(),
+            steps: Vec::new(),
         };
         let mut copied = Vec::new();
         let meta = folder.symlink_metadata().unwrap();
