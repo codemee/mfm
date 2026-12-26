@@ -17,25 +17,40 @@ use super::{Action, Icons, background_input, item_input, marquee};
 use crate::dnd::Zone;
 use crate::fs::{self, Entry, SortKey};
 use crate::i18n::{fill, t};
+use crate::platform::{Shortcut, tip};
 use crate::tab::Tab;
 
 const ROW_HEIGHT: f32 = 24.0;
 /// 名稱欄自動填滿窗格時的最小寬度。
 const NAME_WIDTH: f32 = 160.0;
 /// 拖曳分隔線時各欄的最小寬度。
-const MIN_WIDTHS: [f32; 4] = [80.0, 60.0, 50.0, 50.0];
-const HEADERS: [(&str, SortKey); 4] = [
-    ("名稱", SortKey::Name),
-    ("修改日期", SortKey::Modified),
-    ("類型", SortKey::Kind),
-    ("大小", SortKey::Size),
+const MIN_WIDTHS: [f32; COUNT] = [80.0, 60.0, 50.0, 50.0, 60.0];
+/// 欄位的標題與排序方式；[`LOCATION`] 不能用來排序。
+const HEADERS: [(&str, Option<SortKey>); COUNT] = [
+    ("名稱", Some(SortKey::Name)),
+    ("修改日期", Some(SortKey::Modified)),
+    ("類型", Some(SortKey::Kind)),
+    ("大小", Some(SortKey::Size)),
+    ("位置", None),
 ];
+const COUNT: usize = 5;
+/// 搜尋結果所在的資料夾。
+const LOCATION: usize = 4;
+
+/// 由左到右顯示的欄位；只有搜尋結果需要列出位置。
+fn shown(tab: &Tab) -> &'static [usize] {
+    if tab.is_search() {
+        &[0, LOCATION, 1, 2, 3]
+    } else {
+        &[0, 1, 2, 3]
+    }
+}
 
 /// 各欄寬度。`egui_extras` 內建的拖曳每一幀都拿分隔線目前的位置修正欄寬，名稱欄
 /// 又會自動補滿剩餘空間，分隔線因此留在原地、欄寬一路縮到底，所以改由這裡處理。
 #[derive(Clone, Copy)]
 struct Columns {
-    widths: [f32; 4],
+    widths: [f32; COUNT],
     /// 調整過任何一欄後，名稱欄就不再隨窗格寬度伸縮。
     adjusted: bool,
     /// 拖曳中的分隔線。
@@ -53,7 +68,7 @@ struct Drag {
 impl Default for Columns {
     fn default() -> Self {
         Self {
-            widths: [NAME_WIDTH, 130.0, 90.0, 80.0],
+            widths: [NAME_WIDTH, 130.0, 90.0, 80.0, 180.0],
             adjusted: false,
             drag: None,
         }
@@ -141,13 +156,14 @@ pub fn show(
     let columns_id = egui::Id::unique(("details-columns", tab.id));
     let mut columns: Columns = ui.data(|d| d.get_temp(columns_id)).unwrap_or_default();
     // 欄寬以外的部分：儲存格左右的留白與垂直捲軸
-    let extra = ui.visuals().table.cell_margin.sum().x * columns.widths.len() as f32
+    let shown = shown(tab);
+    let extra = ui.visuals().table.cell_margin.sum().x * shown.len() as f32
         + ui.spacing().scroll.allocated_width();
     if !columns.adjusted {
-        let others: f32 = columns.widths[1..].iter().sum();
+        let others: f32 = shown[1..].iter().map(|&i| columns.widths[i]).sum();
         columns.widths[0] = (ui.available_width() - extra - others).max(NAME_WIDTH);
     }
-    let needed = columns.widths.iter().sum::<f32>() + extra;
+    let needed = shown.iter().map(|&i| columns.widths[i]).sum::<f32>() + extra;
     let needed = columns.drag.map_or(needed, |d| needed.max(d.table));
     // 兩個方向用同一種細捲軸；滑鼠沒移上去時也淡淡顯示，才知道還有內容可以捲
     let previous_style = ui.spacing().scroll;
@@ -185,16 +201,20 @@ fn dividers(ui: &mut Ui, tab: &Tab, visible: &[usize], columns: &mut Columns, ar
     // 儲存格 `Response` 的位置慢一幀，直接從欄寬推算，線才會和內容對齊
     let margin = ui.visuals().table.cell_margin.sum().x;
     let mut x = area.left();
-    let rights = columns.widths.map(|width| {
-        x += width + margin;
-        x
-    });
+    let shown = shown(tab);
+    let rights: Vec<f32> = shown
+        .iter()
+        .map(|&i| {
+            x += columns.widths[i] + margin;
+            x
+        })
+        .collect();
     let table = ui.min_rect().width();
     let mut dragging = None;
-    for (i, x) in rights.into_iter().enumerate() {
+    for (place, (&i, &x)) in shown.iter().zip(&rights).enumerate() {
         let grab = ui.style().interaction.resize_grab_radius_side;
         // 最後一條的右邊是捲軸，不要蓋到
-        let after = if i + 1 == rights.len() { 0.0 } else { grab };
+        let after = if place + 1 == rights.len() { 0.0 } else { grab };
         let response = ui
             .interact(
                 egui::Rect::from_x_y_ranges(x - grab..=x + after, y),
@@ -229,6 +249,15 @@ fn dividers(ui: &mut Ui, tab: &Tab, visible: &[usize], columns: &mut Columns, ar
     columns.drag = dragging;
 }
 
+fn location(tab: &Tab, entry: &Entry) -> String {
+    let location = tab.location(entry);
+    if location.is_empty() {
+        t("目前資料夾").to_owned()
+    } else {
+        location
+    }
+}
+
 /// 第 `column` 欄完整顯示表頭與所有項目需要的寬度。
 fn content_width(ui: &Ui, tab: &Tab, visible: &[usize], column: usize) -> f32 {
     let measure = |text: String, style: egui::TextStyle| {
@@ -247,6 +276,7 @@ fn content_width(ui: &Ui, tab: &Tab, visible: &[usize], column: usize) -> f32 {
         let entry = &tab.entries[index];
         let (text, padding) = match column {
             0 => (entry.name.clone(), 16.0 + ui.spacing().item_spacing.x),
+            LOCATION => (location(tab, entry), 0.0),
             1 => (format_time(entry.modified), 0.0),
             2 => (kind(entry), 0.0),
             _ if entry.is_dir => (String::new(), 0.0),
@@ -305,8 +335,9 @@ fn table(
         // 預設最少 200 點高，矮窗格會把狀態列擠出畫面
         .min_scrolled_height(0.0)
         .cell_layout(Layout::left_to_right(Align::Center));
-    for width in columns.widths {
-        table = table.column(Column::exact(width));
+    let shown = shown(tab);
+    for &i in shown {
+        table = table.column(Column::exact(columns.widths[i]));
     }
     if let Some(row) = cursor_row {
         table = table.scroll_to_row(row, None);
@@ -317,8 +348,14 @@ fn table(
 
     table
         .header(ROW_HEIGHT, |mut header| {
-            for (title, key) in HEADERS {
+            for (title, key) in shown.iter().map(|&i| HEADERS[i]) {
                 header.col(|ui| {
+                    let Some(key) = key else {
+                        // 和其他標題的按鈕對齊
+                        ui.add_space(ui.spacing().button_padding.x);
+                        ui.weak(t(title));
+                        return;
+                    };
                     let arrow = match (tab.sort_key == key, tab.ascending) {
                         (false, _) => "",
                         (true, true) => " ↑",
@@ -360,6 +397,24 @@ fn table(
                         handle = label.rect.max.x + 8.0;
                     }
                 });
+                if shown.contains(&LOCATION) {
+                    row.col(|ui| {
+                        let text = egui::RichText::new(location(tab, &entry)).weak();
+                        let label = egui::Label::new(text)
+                            .truncate()
+                            .show_tooltip_when_elided(false)
+                            .sense(Sense::click());
+                        let folder = entry.path.parent().unwrap_or(&entry.path);
+                        let hint = tip(t("開啟所在資料夾"), Shortcut::Locate);
+                        let response = ui
+                            .add(label)
+                            .on_hover_cursor(egui::CursorIcon::PointingHand)
+                            .on_hover_text(format!("{hint}\n{}", folder.display()));
+                        if response.clicked() {
+                            actions.push(Action::Locate(entry.path.clone()));
+                        }
+                    });
+                }
                 row.col(|ui| {
                     ui.weak(format_time(entry.modified));
                 });

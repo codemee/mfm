@@ -13,10 +13,14 @@ use serde::{Deserialize, Serialize};
 
 use crate::fs::{self, Entry, Listing, SortKey};
 use crate::i18n::t;
+use crate::search::{self, Message, Query, Recheck, Words};
 use crate::views::marquee::Marquee;
 
 /// 連續的檔案變動（例如複製大量檔案）最多每隔這麼久重讀一次。
 const RELOAD_INTERVAL: Duration = Duration::from_millis(400);
+
+/// 停止打字這麼久之後才開始搜尋子資料夾。
+const SEARCH_DELAY: Duration = Duration::from_millis(250);
 
 fn next_id() -> u64 {
     static NEXT: AtomicU64 = AtomicU64::new(1);
@@ -29,6 +33,37 @@ pub struct Rename {
     pub text: String,
     /// 第一次繪製時取得焦點並選取主檔名。
     pub focus: bool,
+}
+
+/// 子資料夾的搜尋；存在期間 `Tab::entries` 是搜尋結果。
+struct Search {
+    query: Query,
+    /// 還沒搜尋完時才有。
+    task: Option<search::Task>,
+    /// 目前資料夾的內容，結束搜尋時放回 `Tab::entries`。
+    listing: Vec<Entry>,
+    /// 這次搜尋已經找到的項目。
+    found: Vec<Entry>,
+    /// `Tab::entries` 還是換條件之前的內容，收到新的結果時清掉。
+    outdated: bool,
+    /// 檔案有變動，要用同樣的條件再找一次。
+    stale: bool,
+    truncated: bool,
+    unreadable: usize,
+}
+
+/// 離開搜尋結果時記下來，按「上一頁」可以回到同一個搜尋。
+struct LeftSearch {
+    folder: PathBuf,
+    text: String,
+    cursor: Option<PathBuf>,
+}
+
+/// 搜尋的進度，顯示在狀態列。
+pub struct SearchStatus {
+    pub running: bool,
+    pub truncated: bool,
+    pub unreadable: usize,
 }
 
 #[derive(Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -135,6 +170,16 @@ pub struct Tab {
     pub filter: Option<String>,
     #[serde(skip)]
     pub focus_filter: bool,
+    /// 篩選框的文字也用來找子資料夾裡的項目。
+    #[serde(skip)]
+    pub deep: bool,
+    #[serde(skip)]
+    search: Option<Search>,
+    /// 條件剛改變，到這個時間還沒再變就開始搜尋。
+    #[serde(skip)]
+    search_due: Option<(Query, Instant)>,
+    #[serde(skip)]
+    left_search: Option<LeftSearch>,
     /// 進行中的滑鼠框選。
     #[serde(skip)]
     pub marquee: Option<Marquee>,
@@ -176,6 +221,10 @@ impl Tab {
             renaming: None,
             filter: None,
             focus_filter: false,
+            deep: false,
+            search: None,
+            search_due: None,
+            left_search: None,
             marquee: None,
             pending: None,
             dirty: Arc::default(),
@@ -194,11 +243,12 @@ impl Tab {
     }
 
     pub fn is_loading(&self) -> bool {
-        self.loading.is_some()
+        self.loading.is_some() || self.search_status().is_some_and(|s| s.running)
     }
 
     /// 每次繪製前呼叫：接收背景結果，必要時重新讀取。
-    pub fn poll(&mut self, ctx: &egui::Context) {
+    pub fn poll(&mut self, ctx: &egui::Context, show_hidden: bool) {
+        self.poll_search(ctx, show_hidden);
         if let Some(rx) = &self.loading
             && let Ok(listing) = rx.try_recv()
         {
@@ -207,14 +257,19 @@ impl Tab {
             self.watcher = listing.watcher;
             match listing.entries {
                 Ok(mut entries) => {
+                    self.error = None;
+                    if let Some(search) = &mut self.search {
+                        search.listing = entries;
+                        return;
+                    }
                     fs::sort(&mut entries, self.sort_key, self.ascending);
                     self.entries = entries;
-                    self.error = None;
                     let alive: HashSet<&PathBuf> = self.entries.iter().map(|e| &e.path).collect();
                     self.selected.retain(|p| alive.contains(p));
                     self.apply_pending();
                 }
                 Err(error) => {
+                    self.search = None;
                     self.entries.clear();
                     self.selected.clear();
                     self.error = Some(error);
@@ -226,13 +281,14 @@ impl Tab {
         }
         let dirty = self.dirty.load(Ordering::Relaxed);
         if !self.loaded {
-            self.reload(ctx);
-        } else if dirty {
+            self.load(ctx);
+        } else if dirty && self.search.is_none() {
+            // 搜尋中看不到目前資料夾的內容，結束搜尋時再重讀
             match self.last_load.map(|t| t.elapsed()) {
                 Some(elapsed) if elapsed < RELOAD_INTERVAL => {
                     ctx.request_repaint_after(RELOAD_INTERVAL - elapsed);
                 }
-                _ => self.reload(ctx),
+                _ => self.load(ctx),
             }
         }
     }
@@ -245,7 +301,8 @@ impl Tab {
             let (path, rename) = (path.clone(), *rename);
             self.pending = None;
             // 新項目不符合篩選條件時取消篩選，才看得到它
-            if !self.filter_matches(path.file_name().unwrap_or_default()) {
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            if !self.words().matches(&name) {
                 self.filter = None;
             }
             self.select_only(path);
@@ -272,14 +329,206 @@ impl Tab {
         }
     }
 
+    /// 檔案操作結束後呼叫：下次繪製時重讀，搜尋結果也重新找一次。
+    pub fn mark_changed(&mut self) {
+        self.dirty.store(true, Ordering::Relaxed);
+        if let Some(search) = &mut self.search {
+            search.stale = true;
+        }
+    }
+
+    /// 使用者要求重新整理。
     pub fn reload(&mut self, ctx: &egui::Context) {
+        if self.search.is_some() {
+            self.mark_changed();
+        } else {
+            self.load(ctx);
+        }
+    }
+
+    fn load(&mut self, ctx: &egui::Context) {
         self.dirty.store(false, Ordering::Relaxed);
         self.last_load = Some(Instant::now());
         self.watcher = None;
         self.loading = Some(fs::load(self.path.clone(), self.dirty.clone(), ctx.clone()));
     }
 
+    /// 篩選框的條件。
+    fn words(&self) -> Words {
+        Words::new(self.filter.as_deref().unwrap_or_default())
+    }
+
+    /// 清單目前是不是子資料夾的搜尋結果。
+    pub fn is_search(&self) -> bool {
+        self.search.is_some()
+    }
+
+    /// 沒有搜尋子資料夾時為 `None`。
+    pub fn search_status(&self) -> Option<SearchStatus> {
+        let search = self.search.as_ref();
+        if search.is_none() && self.search_due.is_none() {
+            return None;
+        }
+        Some(SearchStatus {
+            running: self.search_due.is_some() || search.is_some_and(|s| s.task.is_some()),
+            truncated: search.is_some_and(|s| s.truncated),
+            unreadable: search.map_or(0, |s| s.unreadable),
+        })
+    }
+
+    /// 搜尋結果所在的資料夾，相對於目前資料夾；就在目前資料夾時為空字串。
+    pub fn location(&self, entry: &Entry) -> String {
+        let folder = entry.path.parent().unwrap_or(&entry.path);
+        let folder = folder.strip_prefix(&self.path).unwrap_or(folder);
+        folder.display().to_string()
+    }
+
+    /// 依篩選框的內容開始、更換或結束子資料夾的搜尋，並接收找到的項目。
+    fn poll_search(&mut self, ctx: &egui::Context, show_hidden: bool) {
+        // 新建立的資料夾在目前資料夾裡，回到那裡才能命名
+        if self.deep && matches!(self.pending, Some((_, true))) {
+            self.filter = None;
+        }
+        self.deep &= self.filter.is_some();
+        let words = self.words();
+        if !self.deep || words.is_empty() {
+            self.search_due = None;
+            self.end_search();
+            return;
+        }
+        let query = Query {
+            words,
+            hidden: show_hidden,
+        };
+        let current = self.search.as_ref().filter(|s| s.query == query);
+        if let Some(stale) = current.map(|s| s.stale) {
+            self.search_due = None;
+            if stale {
+                self.start_search(ctx, query, true);
+            }
+        } else {
+            let now = Instant::now();
+            let due = match &self.search_due {
+                Some((waiting, due)) if *waiting == query => *due,
+                _ => now + SEARCH_DELAY,
+            };
+            if due <= now {
+                self.search_due = None;
+                self.start_search(ctx, query, false);
+            } else {
+                self.search_due = Some((query, due));
+                ctx.request_repaint_after(due - now);
+            }
+        }
+        self.receive_found();
+    }
+
+    /// `again` 表示條件沒變，找完之前先保留目前的結果。
+    fn start_search(&mut self, ctx: &egui::Context, query: Query, again: bool) {
+        let recheck = if again {
+            Recheck {
+                listed: self.entries.iter().map(|e| e.path.clone()).collect(),
+                renamed: self.pending.as_ref().map(|(path, _)| path.clone()),
+            }
+        } else {
+            Recheck::default()
+        };
+        let listing = match self.search.take() {
+            Some(search) => search.listing,
+            None => self.entries.clone(),
+        };
+        let task = search::start(self.path.clone(), query.clone(), recheck, ctx.clone());
+        self.search = Some(Search {
+            query,
+            task: Some(task),
+            listing,
+            found: Vec::new(),
+            outdated: !again,
+            stale: false,
+            truncated: false,
+            unreadable: 0,
+        });
+    }
+
+    fn receive_found(&mut self) {
+        let Some(search) = &mut self.search else {
+            return;
+        };
+        let messages: Vec<Message> = match &search.task {
+            Some(task) => task.messages.try_iter().collect(),
+            None => return,
+        };
+        if messages.is_empty() {
+            return;
+        }
+        for message in messages {
+            match message {
+                Message::Rechecked { missing, renamed } => {
+                    self.entries.retain(|e| !missing.contains(&e.path));
+                    self.selected.retain(|p| !missing.contains(p));
+                    self.entries.extend(renamed);
+                }
+                Message::Found(entries) => {
+                    if std::mem::take(&mut search.outdated) {
+                        self.entries.clear();
+                    }
+                    let listed: HashSet<&PathBuf> = self.entries.iter().map(|e| &e.path).collect();
+                    let new: Vec<Entry> = entries
+                        .iter()
+                        .filter(|e| !listed.contains(&e.path))
+                        .cloned()
+                        .collect();
+                    self.entries.extend(new);
+                    search.found.extend(entries);
+                }
+                Message::Done {
+                    truncated,
+                    unreadable,
+                } => {
+                    search.task = None;
+                    search.truncated = truncated;
+                    search.unreadable = unreadable;
+                    self.entries = std::mem::take(&mut search.found);
+                    let alive: HashSet<&PathBuf> = self.entries.iter().map(|e| &e.path).collect();
+                    self.selected.retain(|p| alive.contains(p));
+                }
+            }
+        }
+        let done = search.task.is_none();
+        fs::sort(&mut self.entries, self.sort_key, self.ascending);
+        self.apply_pending();
+        if done {
+            // 改名後不再符合條件，不用繼續等
+            self.pending = None;
+        }
+    }
+
+    /// 放回目前資料夾的內容。
+    fn end_search(&mut self) {
+        let Some(search) = self.search.take() else {
+            return;
+        };
+        self.entries = search.listing;
+        fs::sort(&mut self.entries, self.sort_key, self.ascending);
+        let alive: HashSet<&PathBuf> = self.entries.iter().map(|e| &e.path).collect();
+        self.selected.retain(|p| alive.contains(p));
+        self.marquee = None;
+        self.renaming = None;
+    }
+
     fn show(&mut self, path: PathBuf) {
+        if self.deep
+            && let Some(text) = self.filter.take().filter(|f| !f.trim().is_empty())
+        {
+            self.left_search = Some(LeftSearch {
+                folder: self.path.clone(),
+                text,
+                cursor: self.cursor.take(),
+            });
+        }
+        self.deep = false;
+        self.search = None;
+        self.search_due = None;
         self.path = path;
         self.entries.clear();
         self.error = None;
@@ -300,6 +549,10 @@ impl Tab {
 
     pub fn navigate(&mut self, path: PathBuf) {
         if path == self.path {
+            // 已經在這裡，只需要離開搜尋結果
+            if self.deep {
+                self.filter = None;
+            }
             return;
         }
         self.back.push(self.path.clone());
@@ -312,8 +565,36 @@ impl Tab {
             let from = self.path.clone();
             self.forward.push(from.clone());
             self.show(path);
-            self.select_only(from);
+            match self.left_search.take() {
+                Some(left) if left.folder == self.path => {
+                    let query = Query {
+                        words: Words::new(&left.text),
+                        hidden: false,
+                    };
+                    self.filter = Some(left.text);
+                    self.deep = true;
+                    self.search_due = Some((query, Instant::now()));
+                    self.select_only(left.cursor.unwrap_or(from));
+                }
+                other => {
+                    self.left_search = other;
+                    self.select_only(from);
+                }
+            }
         }
+    }
+
+    /// 切換到 `path` 所在的資料夾並選取它。
+    pub fn locate(&mut self, path: PathBuf) {
+        let Some(parent) = path.parent().map(Path::to_path_buf) else {
+            return;
+        };
+        if parent == self.path {
+            self.filter = None;
+        } else {
+            self.navigate(parent);
+        }
+        self.select_only(path);
     }
 
     pub fn go_forward(&mut self) {
@@ -343,22 +624,11 @@ impl Tab {
 
     /// 依顯示順序回傳看得到的項目（套用隱藏檔設定與篩選）。
     pub fn visible(&self, show_hidden: bool) -> Vec<usize> {
+        let words = self.words();
         (0..self.entries.len())
             .filter(|&i| show_hidden || !self.entries[i].hidden)
-            .filter(|&i| self.filter_matches(self.entries[i].name.as_ref()))
+            .filter(|&i| words.matches(&self.entries[i].name))
             .collect()
-    }
-
-    /// 以空白分隔的每個詞都要出現在名稱中，不分大小寫。
-    fn filter_matches(&self, name: &std::ffi::OsStr) -> bool {
-        let Some(filter) = &self.filter else {
-            return true;
-        };
-        let name = name.to_string_lossy().to_lowercase();
-        filter
-            .to_lowercase()
-            .split_whitespace()
-            .all(|word| name.contains(word))
     }
 
     /// 篩選條件改變後，取消選取看不到的項目，刪除等操作才不會波及它們。
@@ -371,8 +641,10 @@ impl Tab {
         self.selected.retain(|p| visible.contains(p));
     }
 
-    pub fn open_filter(&mut self) {
+    /// 顯示篩選框；`deep` 表示連子資料夾一起找。
+    pub fn open_filter(&mut self, deep: bool) {
         self.filter.get_or_insert_default();
+        self.deep = deep;
         self.focus_filter = true;
     }
 
@@ -441,10 +713,18 @@ impl Tab {
     }
 
     /// 依顯示順序回傳選取的路徑。
+    ///
+    /// 搜尋結果可能同時選到資料夾和它裡面的項目，這時只算外層的資料夾，
+    /// 搬移、刪除等操作才不會處理兩次。
     pub fn selection(&self) -> Vec<PathBuf> {
+        let nested = |path: &Path| {
+            let mut above = path.ancestors().skip(1);
+            above.any(|folder| self.selected.contains(folder))
+        };
         self.entries
             .iter()
             .filter(|e| self.selected.contains(&e.path))
+            .filter(|e| self.search.is_none() || !nested(&e.path))
             .map(|e| e.path.clone())
             .collect()
     }
@@ -510,5 +790,82 @@ mod tests {
         assert_eq!(tab.selection().len(), 2);
         tab.click(&visible, 0, false, false);
         assert_eq!(tab.selection(), [Path::new("root").join("a")]);
+    }
+
+    /// 反覆更新到讀取與搜尋都結束。
+    fn settle(tab: &mut Tab) {
+        let ctx = egui::Context::default();
+        let limit = Instant::now() + Duration::from_secs(20);
+        loop {
+            tab.poll(&ctx, false);
+            // 搜尋中不會重讀目前資料夾
+            if !tab.is_loading() && (tab.is_search() || !tab.dirty.load(Ordering::Relaxed)) {
+                return;
+            }
+            assert!(Instant::now() < limit, "等太久");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    fn names(tab: &Tab) -> Vec<&str> {
+        let visible = tab.visible(false).into_iter();
+        visible.map(|i| tab.entries[i].name.as_str()).collect()
+    }
+
+    #[test]
+    fn searches_subfolders_and_comes_back() {
+        let dir = std::env::temp_dir().join(format!("mfm-tab-search-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let sub = dir.join("sub");
+        std::fs::create_dir_all(sub.join("x-deep")).unwrap();
+        for file in ["x1.txt", "top.md", "sub/x2.txt", "sub/x-deep/x3.txt"] {
+            std::fs::write(dir.join(file), "").unwrap();
+        }
+        let mut tab = Tab::new(dir.clone());
+        settle(&mut tab);
+        assert_eq!(names(&tab), ["sub", "top.md", "x1.txt"]);
+
+        tab.open_filter(true);
+        tab.filter = Some("X".into());
+        settle(&mut tab);
+        assert!(tab.is_search());
+        assert_eq!(names(&tab), ["x-deep", "x1.txt", "x2.txt", "x3.txt"]);
+        let place = |name: &str| {
+            let entry = tab.entries.iter().find(|e| e.name == name).unwrap();
+            PathBuf::from(tab.location(entry))
+        };
+        assert_eq!(place("x1.txt"), PathBuf::new());
+        assert_eq!(place("x3.txt"), Path::new("sub").join("x-deep"));
+
+        // 選到資料夾時，裡面的項目不重複處理
+        tab.selected = tab.entries.iter().map(|e| e.path.clone()).collect();
+        assert_eq!(tab.selection().len(), 3);
+
+        // 檔案操作之後結果跟著更新；改名的項目仍然選取
+        std::fs::remove_file(dir.join("x1.txt")).unwrap();
+        std::fs::rename(sub.join("x2.txt"), sub.join("x9.txt")).unwrap();
+        tab.pending = Some((sub.join("x9.txt"), false));
+        tab.mark_changed();
+        settle(&mut tab);
+        assert_eq!(names(&tab), ["x-deep", "x3.txt", "x9.txt"]);
+        assert_eq!(tab.selection(), [sub.join("x9.txt")]);
+
+        // 到所在的資料夾看看，再回到同一個搜尋
+        tab.locate(sub.join("x9.txt"));
+        settle(&mut tab);
+        assert_eq!((&tab.path, tab.is_search()), (&sub, false));
+        assert_eq!(tab.selection(), [sub.join("x9.txt")]);
+        tab.go_back();
+        settle(&mut tab);
+        assert_eq!(names(&tab), ["x-deep", "x3.txt", "x9.txt"]);
+        assert_eq!(tab.selection(), [sub.join("x9.txt")]);
+
+        // 改成只篩選目前資料夾
+        tab.open_filter(false);
+        settle(&mut tab);
+        assert!(!tab.is_search() && names(&tab).is_empty());
+        tab.filter = None;
+        assert_eq!(names(&tab), ["sub", "top.md"]);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

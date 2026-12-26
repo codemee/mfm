@@ -29,6 +29,7 @@ src/
 ├─ tab.rs           one tab: path, history, sorting, filter, selection
 ├─ layout.rs        pane zoom and restore, filtering tabs by color
 ├─ fs.rs            background listing, watching, natural sort
+├─ search.rs        background search of subfolders
 ├─ sidebar.rs       Quick access, favorites and folder tree
 ├─ preview.rs       preview pane
 ├─ thumbs.rs        thumbnail workers and cache
@@ -95,11 +96,20 @@ Nothing changes the layout or does slow work while drawing: interactions are col
 - The filtered layout is rebuilt every frame; afterwards only the active tab, focus, tab bar scroll and separator positions are written back.
 - `egui_dock`'s `filter_map_tabs` is not used: when it removes a pane next to a nested split, it does not move the child nodes along.
 
+## Searching subfolders
+
+- During a search `Tab::entries` holds the results, so selection, views and file operations need no special handling. The folder's own contents wait in `Search::listing` and are put back afterwards.
+- Folders are visited level by level. Symbolic links and junctions are not entered, which avoids loops.
+- A search starts 0.25 s after typing stops. Size and date are read only for items whose names match.
+- After a file operation in mfm the same search runs again: items that no longer exist go first, and the rest is replaced only when the search has finished, so the scroll position stays put.
+- Results can come from different folders. When a folder and items inside it are both selected, only the outer folder is processed. On Windows the menu is then built with `SHCreateShellItemArrayFromIDLists`, because `IShellFolder::GetUIObjectOf` only accepts items from one folder.
+
 ## Threads
 
 | Work | Where | Why |
 |---|---|---|
 | Listing folders, querying drives and display names | Separate background threads | An unresponsive network drive must not freeze the UI |
+| Searching subfolders | Background thread that delivers matches every 0.15 s; changing the query cancels the old one | Early matches show at once and large folders do not freeze the UI |
 | Context menu | Dedicated STA thread with a hidden window | The menu is a modal loop and shell extensions may hang |
 | Copy, move, delete, rename | One thread each, running `IFileOperation` | System progress dialog, conflict handling, Recycle Bin |
 | Dragging files out | Main thread's message loop | `SHDoDragDrop` needs the window thread and must not run inside an egui frame |

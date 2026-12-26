@@ -8,9 +8,9 @@ use super::Action;
 use crate::dnd::Zone;
 use crate::fs::SortKey;
 use crate::i18n::t;
-use crate::platform::{Shortcut, hint, tip};
+use crate::platform::{self, Shortcut, hint, tip};
 use crate::tab::{Tab, View};
-use crate::theme::{Icon, icon_button, icon_response};
+use crate::theme::{Icon, icon_button, icon_response, icon_toggle};
 
 /// 輸入的文字轉成路徑：去掉引號，並把 `D:` 補成 `D:\`。
 fn parse(text: &str) -> PathBuf {
@@ -62,7 +62,7 @@ pub fn show(
             tab.reload(ui.ctx());
         }
         let filter_width = if tab.filter.is_some() {
-            (ui.available_width() * 0.45).min(190.0)
+            (ui.available_width() * 0.5).min(230.0)
         } else {
             24.0
         };
@@ -145,6 +145,8 @@ fn shortcut_list(ui: &mut Ui) {
                 ("重新整理", &[Refresh]),
                 ("輸入路徑", &[EditPath]),
                 ("篩選", &[Filter]),
+                ("搜尋子資料夾", &[Search]),
+                ("開啟所在資料夾", &[Locate]),
                 ("詳細清單／中圖示／大圖示", &[Details, Grid, Large]),
                 ("側邊欄", &[Sidebar]),
                 ("預覽窗格", &[Preview]),
@@ -172,16 +174,21 @@ fn shortcut_list(ui: &mut Ui) {
 fn filter(ui: &mut Ui, tab: &mut Tab, show_hidden: bool) {
     let Some(text) = tab.filter.as_mut() else {
         if icon_button(ui, Icon::Search, true, &tip(t("篩選"), Shortcut::Filter)) {
-            tab.open_filter();
+            tab.open_filter(false);
         }
         return;
     };
-    let close_width = 24.0 + ui.spacing().item_spacing.x;
+    let buttons = 2.0 * (24.0 + ui.spacing().item_spacing.x);
+    let hint = if tab.deep {
+        t("搜尋子資料夾…")
+    } else {
+        t("篩選…")
+    };
     let response = ui.add(
         egui::TextEdit::singleline(text)
             .id_salt(("filter", tab.id))
-            .hint_text(t("篩選…"))
-            .desired_width((ui.available_width() - close_width - 8.0).max(0.0)),
+            .hint_text(hint)
+            .desired_width((ui.available_width() - buttons - 8.0).max(0.0)),
     );
     let empty = text.trim().is_empty();
     if tab.focus_filter {
@@ -190,6 +197,22 @@ fn filter(ui: &mut Ui, tab: &mut Tab, show_hidden: bool) {
     }
     if response.changed() {
         tab.prune_selection(show_hidden);
+    }
+    let subfolders = icon_toggle(
+        ui,
+        Icon::Subfolders,
+        tab.deep,
+        &tip(t("包含子資料夾"), Shortcut::Search),
+    );
+    if subfolders.clicked() {
+        tab.open_filter(!tab.deep);
+    } else if response.has_focus() {
+        // 輸入中也能切換範圍；其他平台比對時不管多按的 Shift，先查有 Shift 的
+        if platform::pressed(ui.ctx(), Shortcut::Search) {
+            tab.deep = true;
+        } else if platform::pressed(ui.ctx(), Shortcut::Filter) {
+            tab.deep = false;
+        }
     }
     let mut close = icon_button(ui, Icon::Close, true, t("取消篩選 (Esc)"));
     if response.lost_focus() {
@@ -203,7 +226,7 @@ fn filter(ui: &mut Ui, tab: &mut Tab, show_hidden: bool) {
         if enter && let Some(&first) = tab.visible(show_hidden).first() {
             tab.select_only(tab.entries[first].path.clone());
         }
-        close |= escape || (empty && !enter);
+        close |= escape || (empty && !enter && !subfolders.contains_pointer());
     }
     if close {
         tab.filter = None;

@@ -105,10 +105,16 @@ pub enum Icon {
     Up,
     Refresh,
     Search,
+    /// 包含子資料夾。
+    Subfolders,
     Close,
     View,
     Copy,
     Save,
+}
+
+fn rectangle(x: f32, y: f32, w: f32, h: f32) -> Vec<(f32, f32)> {
+    vec![(x, y), (x + w, y), (x + w, y + h), (x, y + h), (x, y)]
 }
 
 impl Icon {
@@ -145,21 +151,19 @@ impl Icon {
                     .collect();
                 vec![circle, vec![(16.0, 16.0), (21.0, 21.0)]]
             }
+            Icon::Subfolders => vec![
+                vec![(5.0, 3.0), (5.0, 18.0), (11.0, 18.0)],
+                vec![(5.0, 8.0), (11.0, 8.0)],
+                rectangle(11.0, 4.5, 10.0, 7.0),
+                rectangle(11.0, 14.5, 10.0, 7.0),
+            ],
             Icon::Close => vec![
                 vec![(6.0, 6.0), (18.0, 18.0)],
                 vec![(18.0, 6.0), (6.0, 18.0)],
             ],
             Icon::View => [(4.0, 4.0), (13.0, 4.0), (4.0, 13.0), (13.0, 13.0)]
                 .into_iter()
-                .map(|(x, y)| {
-                    vec![
-                        (x, y),
-                        (x + 7.0, y),
-                        (x + 7.0, y + 7.0),
-                        (x, y + 7.0),
-                        (x, y),
-                    ]
-                })
+                .map(|(x, y)| rectangle(x, y, 7.0, 7.0))
                 .collect(),
             // 和 FEditor 相同：後面一張只露出上緣與右緣，前面一張完整
             Icon::Copy => vec![
@@ -194,18 +198,24 @@ pub fn icon_button(ui: &mut Ui, icon: Icon, enabled: bool, tooltip: &str) -> boo
 
 /// 需要在按鈕上掛選單時使用。
 pub fn icon_response(ui: &mut Ui, icon: Icon, enabled: bool, tooltip: &str) -> egui::Response {
-    sized_icon(ui, icon, enabled, tooltip, 24.0, 16.0)
+    sized_icon(ui, icon, enabled, false, tooltip, 24.0, 16.0)
+}
+
+/// 可以開關的按鈕，`on` 時加上底色。
+pub fn icon_toggle(ui: &mut Ui, icon: Icon, on: bool, tooltip: &str) -> egui::Response {
+    sized_icon(ui, icon, true, on, tooltip, 24.0, 16.0)
 }
 
 /// 緊湊版（預覽內容上的浮動按鈕），尺寸比照 FEditor。
 pub fn small_icon_button(ui: &mut Ui, icon: Icon, tooltip: &str) -> egui::Response {
-    sized_icon(ui, icon, true, tooltip, 22.0, 14.0)
+    sized_icon(ui, icon, true, false, tooltip, 22.0, 14.0)
 }
 
 fn sized_icon(
     ui: &mut Ui,
     icon: Icon,
     enabled: bool,
+    on: bool,
     tooltip: &str,
     size: f32,
     glyph: f32,
@@ -217,12 +227,13 @@ fn sized_icon(
     };
     let (rect, response) = ui.allocate_exact_size(vec2(size, size), sense);
     let visuals = ui.visuals();
-    if enabled && response.hovered() {
-        ui.painter().rect_filled(
-            rect,
-            CornerRadius::same(5),
-            visuals.widgets.hovered.weak_bg_fill,
-        );
+    let fill = if on {
+        Some(visuals.selection.bg_fill)
+    } else {
+        (enabled && response.hovered()).then_some(visuals.widgets.hovered.weak_bg_fill)
+    };
+    if let Some(fill) = fill {
+        ui.painter().rect_filled(rect, CornerRadius::same(5), fill);
     }
     let color = if enabled {
         visuals.text_color()

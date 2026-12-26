@@ -131,7 +131,7 @@ impl TabViewer for Viewer<'_> {
     }
 
     fn ui(&mut self, ui: &mut Ui, tab: &mut Tab) {
-        tab.poll(ui.ctx());
+        tab.poll(ui.ctx(), self.show_hidden);
         // 整個頁籤內容代表目前資料夾；之後加入的路徑列與資料夾列蓋在上面
         let whole = self.zones.len();
         self.zones
@@ -141,7 +141,11 @@ impl TabViewer for Viewer<'_> {
         self.zones[whole].folder = tab.path.clone();
         ui.separator();
         // 路徑列可能剛換了資料夾
-        tab.poll(ui.ctx());
+        tab.poll(ui.ctx(), self.show_hidden);
+        if tab.is_search() {
+            // 搜尋結果來自各個子資料夾，拖一小段就放開時不能搬到目前資料夾
+            self.zones[whole].rect = egui::Rect::NOTHING;
+        }
         if let Some(error) = &tab.error {
             ui.colored_label(
                 ui.visuals().error_fg_color,
@@ -182,11 +186,29 @@ impl TabViewer for Viewer<'_> {
                 .max_rect(status)
                 .layout(egui::Layout::left_to_right(egui::Align::Center)),
             |ui| {
-                if tab.is_loading() && tab.entries.is_empty() {
+                let search = tab.search_status();
+                let searching = search.as_ref().is_some_and(|s| s.running);
+                if searching || (tab.is_loading() && tab.entries.is_empty()) {
                     ui.spinner();
                 }
                 let shown = tab.visible(self.show_hidden).len();
-                let mut text = if tab.filter.as_ref().is_some_and(|f| !f.trim().is_empty()) {
+                let mut text = if let Some(search) = search {
+                    let count = [("count", shown.to_string())];
+                    let mut text = if search.running {
+                        fill("搜尋中，已找到 {count} 個項目", &count)
+                    } else {
+                        fill("找到 {count} 個項目（含子資料夾）", &count)
+                    };
+                    if search.truncated {
+                        let limit = crate::search::LIMIT.to_string();
+                        text += &fill("　只列出前 {limit} 個", &[("limit", limit)]);
+                    }
+                    if search.unreadable > 0 {
+                        let count = search.unreadable.to_string();
+                        text += &fill("　{count} 個資料夾無法讀取", &[("count", count)]);
+                    }
+                    text
+                } else if tab.filter.as_ref().is_some_and(|f| !f.trim().is_empty()) {
                     let total = tab
                         .entries
                         .iter()
@@ -688,13 +710,9 @@ impl App {
         };
         if folder {
             tab.navigate(path.to_path_buf());
-        } else if let Some(parent) = path.parent() {
+        } else {
             // 重新組一次路徑，分隔符號才會和清單裡的一致
-            let path: PathBuf = path.components().collect();
-            tab.navigate(parent.components().collect());
-            tab.selected = [path.clone()].into_iter().collect();
-            tab.cursor = Some(path);
-            tab.scroll_to_cursor = true;
+            tab.locate(path.components().collect());
         }
     }
 
@@ -740,7 +758,7 @@ impl App {
                 Event::Changed => {
                     self.sidebar.refresh();
                     for (_, tab) in self.dock.iter_all_tabs_mut() {
-                        tab.dirty.store(true, Ordering::Relaxed);
+                        tab.mark_changed();
                     }
                 }
                 Event::Rename(id) => {
@@ -915,8 +933,11 @@ impl App {
         } else if shortcut(Shortcut::Large) {
             tab.view = View::Large;
             tab.scroll_to_cursor = true;
+        } else if shortcut(Shortcut::Search) {
+            // 其他平台比對時不管多按的 Shift，要排在「篩選」前面
+            tab.open_filter(true);
         } else if shortcut(Shortcut::Filter) {
-            tab.open_filter();
+            tab.open_filter(false);
         } else if shortcut(Shortcut::SelectAll) {
             tab.selected = tab
                 .visible(show_hidden)
@@ -946,6 +967,10 @@ impl App {
             tab.move_cursor(&tab.visible(show_hidden), 1, false);
         } else if tab.view != View::Details && pressed(Modifiers::NONE, Key::ArrowLeft) {
             tab.move_cursor(&tab.visible(show_hidden), -1, false);
+        } else if shortcut(Shortcut::Locate) {
+            if let [path] = tab.selection().as_slice() {
+                tab.locate(path.clone());
+            }
         } else if shortcut(Shortcut::Open)
             && let [path] = tab.selection().as_slice()
         {
@@ -1334,6 +1359,11 @@ impl eframe::App for App {
                 Action::Navigate(path) => {
                     if let Some(tab) = self.active_tab() {
                         tab.navigate(path);
+                    }
+                }
+                Action::Locate(path) => {
+                    if let Some(tab) = self.active_tab() {
+                        tab.locate(path);
                     }
                 }
                 Action::AddFavorite(path) => self.sidebar.add_favorite(path),

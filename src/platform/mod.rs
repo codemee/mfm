@@ -7,7 +7,7 @@ pub use keys::{COMMAND_PREFIX, Shortcut, hint, pressed, tip};
 
 /// 要顯示右鍵功能表的對象。
 pub enum MenuTarget {
-    /// 同一個資料夾裡的一或多個項目。
+    /// 一或多個項目；搜尋結果可能來自不同的資料夾。
     Items(Vec<PathBuf>),
     /// 資料夾空白處。
     Background(PathBuf),
@@ -82,6 +82,18 @@ pub fn in_app_menu() -> Option<bool> {
 #[cfg(not(target_os = "linux"))]
 pub fn set_app_menu(_on: bool) -> Result<(), String> {
     Ok(())
+}
+
+/// 系統產生的虛擬資料夾，或會重複列出整個磁碟的位置；搜尋上層資料夾時不進去。
+pub fn is_virtual_folder(path: &Path) -> bool {
+    let skipped: &[&str] = if cfg!(target_os = "linux") {
+        &["/proc", "/sys", "/dev"]
+    } else if cfg!(target_os = "macos") {
+        &["/System/Volumes", "/dev"]
+    } else {
+        &[]
+    };
+    skipped.iter().any(|s| path == Path::new(s))
 }
 
 /// 預覽窗格裡文件（PDF、Office 等）的邊長。Linux 的圖都是內容，用看得清楚字的大小。
