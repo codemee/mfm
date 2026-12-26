@@ -15,27 +15,33 @@ use super::{icons, launch};
 const NAMESPACE: &str = "org.freedesktop.appearance";
 const KEY: &str = "color-scheme";
 
-/// 啟動時最多等多久；桌面環境回應得慢時先顯示視窗，之後再更新。
+/// 啟動時最多等多久；回應得慢時先用 `gsettings` 的設定，之後再更新。
 const PATIENCE: Duration = Duration::from_millis(500);
 
 pub fn start(ctx: &egui::Context) {
-    let ctx = ctx.clone();
     let (ready, wait) = channel();
+    let background = ctx.clone();
     std::thread::spawn(move || {
+        let ctx = background;
         let done = || {
             let _ = ready.send(());
         };
         if let Err(error) = follow_portal(&ctx, done) {
             eprintln!("無法從 XDG Desktop Portal 取得系統配色：{error}");
-            let scheme = icons::setting("org.gnome.desktop.interface", KEY);
-            if let Some(scheme) = scheme {
-                apply(&ctx, scheme == "prefer-dark");
-            }
+            read_gsettings(&ctx);
         }
         let _ = ready.send(());
     });
     // 第一個畫面就用對的配色，才不會閃一下
-    let _ = wait.recv_timeout(PATIENCE);
+    if wait.recv_timeout(PATIENCE).is_err() {
+        read_gsettings(ctx);
+    }
+}
+
+fn read_gsettings(ctx: &egui::Context) {
+    if let Some(scheme) = icons::setting("org.gnome.desktop.interface", KEY) {
+        apply(ctx, scheme == "prefer-dark");
+    }
 }
 
 fn follow_portal(ctx: &egui::Context, ready: impl FnOnce()) -> zbus::Result<()> {

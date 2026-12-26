@@ -138,7 +138,12 @@ A few features use other programs on the system. Without them, only that feature
 
 ## Toolbar
 
-The title bar doubles as the toolbar. Drag an empty spot to move the window; double-click to maximize or restore. macOS keeps its red, yellow and green buttons on the left, and double-clicking follows your choice in System Settings → Desktop & Dock. On Linux, the button positions follow the GNOME setting.
+The title bar doubles as the toolbar. Drag an empty spot to move the window; double-click to maximize or restore. macOS keeps its red, yellow and green buttons on the left, and double-clicking follows your choice in System Settings → Desktop & Dock.
+
+On Linux the window matches other GNOME programs: rounded corners, a shadow and window buttons from the system theme, placed and ordered according to the GNOME setting.
+
+![the window on Linux](docs/images/linux.en.png)
+
 
 | Button | Does | Windows | macOS |
 |:-:|---|---|---|
@@ -301,7 +306,7 @@ Items that normally have only an icon, such as folders, archives and programs, s
 | Setting | Options |
 |---|---|
 | Language | Follow system, 中文, English |
-| Appearance | Follow system, light, dark |
+| Appearance | Follow system, light, dark. With Follow system, mfm changes as soon as the system switches between light and dark |
 | Desktop (Linux) | Add mfm and its icon to the application menu |
 | Light / dark scheme | Built-in and custom schemes (dark defaults to EVA) |
 | Use FEditor's schemes | With [FEditor](https://github.com/codemee/feditor) installed, use the schemes chosen there |
@@ -405,6 +410,7 @@ Drop onto another pane, a folder, a tab, the path bar or the sidebar, or drag to
 - macOS: the context menu has no Finder tags or third-party Finder extensions.
 - Linux: when you drag from mfm to Files, Files decides what happens, usually a copy; dragging into mfm follows the table above.
 - Linux: middle-click does not paste text.
+- Linux: corners stay rounded when the window is tiled to half the screen, and there is no window shadow on X11.
 - Linux: the sidebar lists mounted drives only, and a new system icon theme shows up after restarting mfm.
 - No recursive search, and no browsing of FTP or archive contents.
 

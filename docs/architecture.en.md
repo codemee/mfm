@@ -165,7 +165,10 @@ Some features rely on external programs; if one is not installed, only that feat
 | `context_menu.rs` | Context menu, drawn inside mfm |
 | `launch.rs` | Opening files, finding suitable applications, calling the system file manager and terminal |
 | `archive.rs` | The `zip` command for compressing; the flow is in `platform/compress.rs`, shared with macOS |
-| `icons.rs` | Desktop icon theme |
+| `icons.rs` | Desktop icon theme, and the icons and placement of the window buttons |
+| `shadow.rs` | Window shadow |
+| `appearance.rs` | Whether the system is light or dark |
+| `desktop_entry.rs` | Application menu entry and icon |
 | `places.rs` | Disks and common folders |
 | `xdg.rs` | freedesktop.org file types, folder locations and URI encoding |
 
@@ -205,7 +208,7 @@ Some features rely on external programs; if one is not installed, only that feat
   | Compress | The `zip` program |
 
 - **Icons**: found through the icon theme specification, in the current theme first and then in the themes it inherits. The theme name comes from `gsettings`; restart mfm after changing it.
-- **System appearance** (`appearance.rs`): winit cannot tell light from dark on Linux, so mfm asks the XDG Desktop Portal and subscribes to changes, falling back to `gsettings`.
+- **System appearance** (`appearance.rs`): winit cannot tell light from dark on Linux, so mfm asks the XDG Desktop Portal and subscribes to changes, falling back to `gsettings` when there is no answer.
 - **Sidebar**: disks come from `/proc/self/mounts`. Only the root, `/media`, `/mnt` and other user disks are listed, plus network disks connected in GNOME Files (`$XDG_RUNTIME_DIR/gvfs`); disks that are not mounted are left out. Quick access is the home folder, the XDG user folders and the GNOME Files bookmarks.
 - **Diagram fonts**: DejaVu Sans Mono and Noto Sans CJK first, otherwise `fc-match` is asked.
 - **Title bar**: on Wayland, GNOME does not draw window frames for programs; the buttons, rounded corners and shadows of GTK programs are drawn by GTK itself. mfm draws the same look:
