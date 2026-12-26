@@ -157,7 +157,7 @@ On Windows and Linux, mfm can take over opening folders: click `⋯` at the top 
 Click `⋯` at the top right and tick "Use mfm for "Show in Finder"". From then on, "Show in Finder" in other programs ("Reveal in Finder" in some) opens the file's folder in mfm and selects the file. Untick it to go back to the program used before.
 
 - macOS does not let another program take over opening folders, so folders double-clicked on the desktop or opened directly by other programs still use Finder.
-- To open a folder in mfm, right-click it in Finder and choose Open With → mfm, or drag it onto mfm in the Dock.
+- To open a folder in mfm, right-click it in Finder and choose Services → Open in mfm, or drag it onto mfm in the Dock. Neither needs the option.
 - Move `mfm.app` to the Applications folder first. The option is not offered when you run the bare `mfm` executable.
 - If you delete mfm, macOS goes back to Finder by itself.
 

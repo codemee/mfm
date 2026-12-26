@@ -30,6 +30,12 @@ for size in 16 32 128 256 512; do
 done
 iconutil -c icns "$iconset" -o "$app/Contents/Resources/mfm.icns"
 
+# 「服務」功能表的名稱
+for language in zh-Hant zh-Hans; do
+    mkdir "$app/Contents/Resources/$language.lproj"
+    printf '"Open in mfm" = "在 mfm 中打開";\n' > "$app/Contents/Resources/$language.lproj/ServicesMenu.strings"
+done
+
 # 以內嵌在執行檔裡的同一份 Info.plist 為底，補上套件需要的欄位
 plist="$app/Contents/Info.plist"
 cp "$assets/Info.plist" "$plist"

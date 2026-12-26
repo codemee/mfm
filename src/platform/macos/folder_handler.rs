@@ -13,6 +13,7 @@ use objc2_foundation::NSBundle;
 use crate::i18n::t;
 
 const VIEWER: &str = "NSFileViewer";
+const FINDER: &str = "com.apple.finder";
 /// 接手之前的設定，存在 mfm 自己的偏好設定裡。
 const PREVIOUS: &str = "PreviousFileViewer";
 
@@ -82,7 +83,9 @@ pub fn set_opens_folders(on: bool) -> Result<(), String> {
         write(&own, PREVIOUS, viewer.as_deref()) && write(global(), VIEWER, Some(&id))
     } else {
         let previous = read(&own, PREVIOUS);
-        write(global(), VIEWER, previous.as_deref()) && write(&own, PREVIOUS, None)
+        // 不能只刪除設定：執行中的程式不會發現它不見了，會繼續交給 mfm
+        let viewer = previous.as_deref().unwrap_or(FINDER);
+        write(global(), VIEWER, Some(viewer)) && write(&own, PREVIOUS, None)
     };
     if done {
         Ok(())

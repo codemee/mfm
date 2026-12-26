@@ -1,7 +1,8 @@
 //! 接收系統要 mfm 開啟的資料夾，以及「在 Finder 中顯示」的檔案。
 //!
-//! 系統用「打開文件」的 Apple 事件傳來；mfm 還沒開時，啟動後才會收到。winit 的
-//! `NSApplicationDelegate` 不處理這個事件，所以由自己的物件接手。
+//! Finder 右鍵功能表的「服務」用剪貼簿傳來資料夾，其他的用「打開文件」的 Apple 事件；
+//! mfm 還沒開時，啟動後才會收到。winit 的 `NSApplicationDelegate` 不處理這個事件，
+//! 所以由自己的物件接手。
 
 use std::path::PathBuf;
 use std::ptr::NonNull;
@@ -12,13 +13,13 @@ use eframe::egui;
 use objc2::rc::Retained;
 use objc2::runtime::NSObject;
 use objc2::{MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
-use objc2_app_kit::{NSApplication, NSApplicationWillFinishLaunchingNotification};
+use objc2_app_kit::{NSApplication, NSApplicationWillFinishLaunchingNotification, NSPasteboard};
 use objc2_core_services::{kAEOpenDocuments, kCoreEventClass, keyDirectObject};
 use objc2_foundation::{
-    NSAppleEventDescriptor, NSAppleEventManager, NSNotification, NSNotificationCenter,
+    NSAppleEventDescriptor, NSAppleEventManager, NSNotification, NSNotificationCenter, NSString,
 };
 
-use super::{hook, main_window};
+use super::{clipboard, hook, main_window};
 
 static PATHS: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 
@@ -30,17 +31,32 @@ define_class!(
     impl Receiver {
         #[unsafe(method(openDocuments:withReplyEvent:))]
         fn open_documents(&self, event: &NSAppleEventDescriptor, _reply: &NSAppleEventDescriptor) {
-            if let Ok(mut received) = PATHS.lock() {
-                received.extend(paths(event));
-            }
-            // 主視窗建立後才有；還沒建立時，第一幀就會來拿
-            if let Some(ctx) = hook::context() {
-                bring_to_front(self.mtm());
-                ctx.request_repaint();
-            }
+            receive(paths(event), self.mtm());
+        }
+
+        /// 「服務」裡的「在 mfm 中打開」，名稱對應 `Info.plist` 的 `NSMessage`。
+        #[unsafe(method(openFolders:userData:error:))]
+        fn open_folders(
+            &self,
+            board: &NSPasteboard,
+            _data: Option<&NSString>,
+            _error: *mut *mut NSString,
+        ) {
+            receive(clipboard::read(board), self.mtm());
         }
     }
 );
+
+fn receive(paths: Vec<PathBuf>, mtm: MainThreadMarker) {
+    if let Ok(mut received) = PATHS.lock() {
+        received.extend(paths);
+    }
+    // 主視窗建立後才有；還沒建立時，第一幀就會來拿
+    if let Some(ctx) = hook::context() {
+        bring_to_front(mtm);
+        ctx.request_repaint();
+    }
+}
 
 /// 在 winit 啟動之前呼叫一次。
 pub fn listen() {
@@ -60,6 +76,7 @@ pub fn listen() {
                     kCoreEventClass,
                     kAEOpenDocuments,
                 );
+            NSApplication::sharedApplication(mtm).setServicesProvider(Some(&receiver));
         }
     });
     // SAFETY: 通知在主執行緒送出，區塊也只在那裡執行
