@@ -56,6 +56,22 @@ pub fn dialog_open() -> bool {
 #[cfg(not(target_os = "linux"))]
 pub fn shutdown() {}
 
+/// 自繪視窗外圍的陰影；其他系統由系統繪製。
+#[cfg(not(target_os = "linux"))]
+pub fn window_shadow(_ctx: &eframe::egui::Context, _visible: bool) {}
+
+/// 系統設定的視窗按鈕位置，例如 `close:minimize,maximize`；只有 Linux 需要。
+#[cfg(not(target_os = "linux"))]
+pub fn button_layout() -> Option<String> {
+    None
+}
+
+/// 系統主題的視窗按鈕圖示；只有 Linux 需要。
+#[cfg(not(target_os = "linux"))]
+pub fn caption_icon(_name: &str, _size: usize) -> Option<Pixels> {
+    None
+}
+
 /// 是否已加入應用程式選單；`None` 表示這個系統不需要。
 #[cfg(not(target_os = "linux"))]
 pub fn in_app_menu() -> Option<bool> {

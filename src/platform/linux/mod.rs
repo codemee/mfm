@@ -1,5 +1,6 @@
 //! Linux 平台層。
 
+mod appearance;
 mod archive;
 mod clipboard;
 mod context_menu;
@@ -11,6 +12,7 @@ mod icons;
 mod launch;
 mod places;
 mod plugin;
+mod shadow;
 mod text;
 mod thumbnail;
 mod trash;
@@ -29,7 +31,7 @@ pub use clipboard::{
 pub use context_menu::ContextMenu;
 pub use desktop_entry::{in_app_menu, set_app_menu};
 pub use dragdrop::start_drag;
-pub use icons::{file_icon, shell_info};
+pub use icons::{button_layout, caption_icon, file_icon, shell_info};
 pub use launch::open;
 pub use places::{drives, quick_access};
 pub use text::decode_ansi;
@@ -72,13 +74,20 @@ pub type Pixels = (usize, usize, Vec<u8>);
 /// 主視窗建立後呼叫一次。
 pub fn init(frame: &eframe::CreationContext<'_>, ctx: &eframe::egui::Context) {
     launch::init();
+    appearance::start(ctx);
     dialogs::init(ctx);
     clipboard::init(frame, ctx);
 }
 
 /// 程式結束、視窗關閉之前呼叫。
 pub fn shutdown() {
+    shadow::stop();
     clipboard::stop();
+}
+
+/// 每一幀呼叫：在視窗外圍畫陰影。`visible` 在視窗佔滿螢幕時為 `false`。
+pub fn window_shadow(ctx: &eframe::egui::Context, visible: bool) {
+    shadow::update(ctx, visible);
 }
 
 pub fn set_max_button(_rect: eframe::egui::Rect, _pixels_per_point: f32) {}
