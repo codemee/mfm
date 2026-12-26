@@ -43,6 +43,7 @@ src/
    ├─ linux/        Linux implementation (see below)
    ├─ transfer.rs, fileops.rs, compress.rs
    │                copy, move, delete, rename and compress shared by macOS and Linux
+   ├─ undo.rs       undo history, shared by all platforms
    └─ keys.rs       shortcuts and their labels on each platform
 assets/             application icon and its generator (`uv run assets/make_icon.py`;
                     `uv run assets/make_macos_icon.py` for the macOS one),
@@ -114,7 +115,8 @@ The rows for the menu, file operations and dragging describe Windows. On macOS:
 
 ## Windows notes
 
-- **Context menu**: `IContextMenu2/3` messages are forwarded so submenus work; "rename" is intercepted and edited inline.
+- **Context menu**: `IContextMenu2/3` messages are forwarded so submenus work; "rename" is intercepted and edited inline. Delete, Paste and New folder are also intercepted and run by mfm so that they can be undone.
+- **Undo**: the system does not expose File Explorer's undo, so an `IFileOperationProgressSink` records where each item ended up and mfm moves them back in reverse. Items in the Recycle Bin are renamed back into place with `MoveFileExW`.
 - **Clipboard**: `CF_HDROP` plus `Preferred DropEffect`, compatible with File Explorer.
 - **Keyboard**: egui emits no event for `Ctrl+V` when the clipboard holds only files, so a window subclass catches it.
 - **Drag and drop**: winit's handling is disabled in favor of our own `IDropTarget`. Each frame the UI publishes which areas stand for which folders.

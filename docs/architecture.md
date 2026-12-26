@@ -44,6 +44,7 @@ src/
    ├─ linux/        Linux 實作（見下方）
    ├─ transfer.rs、fileops.rs、compress.rs
    │                macOS 與 Linux 共用的複製、移動、刪除、改名與壓縮
+   ├─ undo.rs       復原紀錄，各平台共用
    └─ keys.rs       各平台的快捷鍵與提示文字
 assets/             應用程式圖示與產生腳本（`uv run assets/make_icon.py`，
                     macOS 版為 `uv run assets/make_macos_icon.py`）、
@@ -115,7 +116,8 @@ build.rs            Windows 內嵌圖示，macOS 內嵌 Info.plist
 
 ## Windows 整合要點
 
-- **右鍵功能表**：轉送 `IContextMenu2/3` 訊息讓子功能表正常運作；「重新命名」攔下來改在清單內編輯。
+- **右鍵功能表**：轉送 `IContextMenu2/3` 訊息讓子功能表正常運作；「重新命名」攔下來改在清單內編輯，刪除、貼上與新增資料夾攔下來由 mfm 執行，才能復原。
+- **復原**：系統沒有公開檔案總管的復原功能，改用 `IFileOperationProgressSink` 記下每個項目的新位置，再倒著搬回去。資源回收筒裡的項目直接用 `MoveFileExW` 改名放回原處。
 - **剪貼簿**：`CF_HDROP` 加 `Preferred DropEffect`，與檔案總管互通。
 - **鍵盤**：剪貼簿只有檔案時 egui 收不到 `Ctrl+V` 事件，改由視窗 subclass 攔截。
 - **拖放**：停用 winit 內建拖放，自行實作 `IDropTarget`。介面每一幀公布「哪塊區域代表哪個資料夾」，系統通知時據此查詢。

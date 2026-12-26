@@ -421,23 +421,6 @@ fn notify(events: &Sender<Event>, ctx: &egui::Context, event: Event) {
     ctx.request_repaint();
 }
 
-/// 建立「新增資料夾」，名稱重複時加上編號。
-fn create_folder(parent: &Path) -> std::io::Result<PathBuf> {
-    for number in 1..1000 {
-        let name = match number {
-            1 => t("新增資料夾").to_owned(),
-            n => format!("{} ({n})", t("新增資料夾")),
-        };
-        let path = parent.join(name);
-        match std::fs::create_dir(&path) {
-            Ok(()) => return Ok(path),
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
-            Err(e) => return Err(e),
-        }
-    }
-    Err(std::io::ErrorKind::AlreadyExists.into())
-}
-
 pub struct App {
     events: (Sender<Event>, Receiver<Event>),
     /// 剪貼簿裡「剪下」中的項目，清單上淡化顯示。
@@ -782,7 +765,7 @@ impl App {
         };
         let (id, parent) = (tab.id, tab.path.clone());
         let (events, ctx) = (self.events.0.clone(), ctx.clone());
-        std::thread::spawn(move || match create_folder(&parent) {
+        std::thread::spawn(move || match platform::create_folder(&parent) {
             Ok(path) => notify(&events, &ctx, Event::Created(id, path)),
             Err(error) => eprintln!(
                 "{}",
@@ -808,7 +791,7 @@ impl App {
         }
     }
 
-    /// 複製、剪下、貼上、刪除、重新命名、新資料夾。
+    /// 複製、剪下、貼上、刪除、重新命名、新資料夾、復原。
     fn file_shortcuts(&mut self, ctx: &egui::Context, paste: bool) {
         let (copy, cut, shift) = ctx.input(|i| {
             (
@@ -823,6 +806,9 @@ impl App {
         }
         if pressed(Shortcut::NewFolder) {
             self.new_folder(ctx);
+        }
+        if pressed(Shortcut::Undo) {
+            platform::undo(self.changed(ctx));
         }
         // Windows 上 Shift+Delete 會以「剪下」事件送達，代表永久刪除
         let permanent = pressed(Shortcut::DeletePermanently) || (cut && shift);
