@@ -524,6 +524,7 @@ mod tests {
     }
 
     /// 測試用的資料夾：`from` 要搬到 `to`，其中 `d` 會合併。
+    /// Shell 不接受用 `/` 分隔的路徑，交給它的路徑要寫成 `\`。
     fn sandbox(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("mfm-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -568,7 +569,7 @@ mod tests {
     fn undo_after_replacing() {
         for moving in [false, true] {
             let dir = sandbox(&format!("undo-replace-{moving}"));
-            let (file, target) = (dir.join("from/only.txt"), dir.join("to/only.txt"));
+            let (file, target) = (dir.join(r"from\only.txt"), dir.join(r"to\only.txt"));
             std::fs::write(&target, "舊").unwrap();
             let paths = std::slice::from_ref(&file);
             let (result, steps) = copy_or_move(paths, &dir.join("to"), moving, FOF_NO_UI);
@@ -585,7 +586,7 @@ mod tests {
     fn undo_restores_names_and_duplicates() {
         let dir = sandbox("undo-rename");
         let before = tree(&dir);
-        let file = dir.join("from/only.txt");
+        let file = dir.join(r"from\only.txt");
         for name in ["中文.txt", "ONLY.txt"] {
             let (result, steps) = rename_item(&file, name, FOF_NO_UI);
             result.unwrap();
@@ -607,7 +608,7 @@ mod tests {
     fn undo_restores_recycled_items() {
         let dir = sandbox("undo-delete");
         let before = tree(&dir);
-        let paths = [dir.join("from/only.txt"), dir.join("from/whole")];
+        let paths = [dir.join(r"from\only.txt"), dir.join(r"from\whole")];
         let quiet = RECYCLE | FOF_NO_UI | FOF_NOCONFIRMATION;
         let (result, steps) = delete_items(&paths, quiet);
         result.unwrap();
