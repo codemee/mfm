@@ -206,6 +206,7 @@ build.rs            Windows 內嵌圖示，macOS 內嵌 Info.plist
   | 壓縮 | `zip` 程式 |
 
 - **圖示**：依圖示主題規格找檔案，先看目前的主題，再看它繼承的主題。主題名稱由 `gsettings` 取得，改變後重新開啟 mfm 才會更新。
+- **系統配色**（`appearance.rs`）：winit 在 Linux 查不到淺色或深色，改向 XDG Desktop Portal 查詢並訂閱變更，沒有時改用 `gsettings`。
 - **側邊欄**：磁碟來自 `/proc/self/mounts`，只列根目錄、`/media`、`/mnt` 等使用者的磁碟，以及在「檔案」裡連線的網路磁碟（`$XDG_RUNTIME_DIR/gvfs`）；還沒掛載的不列出。快速存取是家目錄、XDG 使用者資料夾，以及「檔案」的書籤。
 - **圖表字型**：先找 DejaVu Sans Mono 與 Noto Sans CJK，沒有時用 `fc-match` 詢問系統。
 - **標題列**：GNOME 在 Wayland 上不替程式畫視窗外框，GTK 程式的按鈕、圓角與陰影也是 GTK 自己畫的。mfm 照同樣的外觀自繪：

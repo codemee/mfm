@@ -1,5 +1,6 @@
 //! Linux 平台層。
 
+mod appearance;
 mod archive;
 mod clipboard;
 mod context_menu;
@@ -73,6 +74,7 @@ pub type Pixels = (usize, usize, Vec<u8>);
 /// 主視窗建立後呼叫一次。
 pub fn init(frame: &eframe::CreationContext<'_>, ctx: &eframe::egui::Context) {
     launch::init();
+    appearance::start(ctx);
     dialogs::init(ctx);
     clipboard::init(frame, ctx);
 }

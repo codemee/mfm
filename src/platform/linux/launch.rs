@@ -371,7 +371,7 @@ pub fn applications(paths: &[PathBuf]) -> (Vec<Application>, bool) {
 }
 
 /// 連線要一直留著：關閉時，系統會把這條連線要求的視窗一起關掉。
-fn bus() -> zbus::Result<&'static Connection> {
+pub(super) fn bus() -> zbus::Result<&'static Connection> {
     static BUS: OnceLock<Connection> = OnceLock::new();
     if let Some(bus) = BUS.get() {
         return Ok(bus);

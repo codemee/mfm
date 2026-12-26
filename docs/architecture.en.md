@@ -205,6 +205,7 @@ Some features rely on external programs; if one is not installed, only that feat
   | Compress | The `zip` program |
 
 - **Icons**: found through the icon theme specification, in the current theme first and then in the themes it inherits. The theme name comes from `gsettings`; restart mfm after changing it.
+- **System appearance** (`appearance.rs`): winit cannot tell light from dark on Linux, so mfm asks the XDG Desktop Portal and subscribes to changes, falling back to `gsettings`.
 - **Sidebar**: disks come from `/proc/self/mounts`. Only the root, `/media`, `/mnt` and other user disks are listed, plus network disks connected in GNOME Files (`$XDG_RUNTIME_DIR/gvfs`); disks that are not mounted are left out. Quick access is the home folder, the XDG user folders and the GNOME Files bookmarks.
 - **Diagram fonts**: DejaVu Sans Mono and Noto Sans CJK first, otherwise `fc-match` is asked.
 - **Title bar**: on Wayland, GNOME does not draw window frames for programs; the buttons, rounded corners and shadows of GTK programs are drawn by GTK itself. mfm draws the same look:

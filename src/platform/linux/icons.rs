@@ -53,8 +53,16 @@ fn themes() -> &'static [Theme] {
     })
 }
 
-fn setting(schema: &str, key: &str) -> Option<String> {
-    let output = Command::new("gsettings")
+/// 桌面環境的設定。
+pub fn setting(schema: &str, key: &str) -> Option<String> {
+    // Homebrew 等另外安裝的 gsettings 讀不到系統的設定，只會回傳預設值
+    let system = Path::new("/usr/bin/gsettings");
+    let program = if system.is_file() {
+        system
+    } else {
+        Path::new("gsettings")
+    };
+    let output = Command::new(program)
         .args(["get", schema, key])
         .output()
         .ok()?;
