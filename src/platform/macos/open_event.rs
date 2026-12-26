@@ -19,7 +19,7 @@ use objc2_foundation::{
     NSAppleEventDescriptor, NSAppleEventManager, NSNotification, NSNotificationCenter, NSString,
 };
 
-use super::{clipboard, hook, main_window};
+use super::{clipboard, context_menu, hook, is_package, main_window, opens_folders};
 
 static PATHS: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 
@@ -31,7 +31,22 @@ define_class!(
     impl Receiver {
         #[unsafe(method(openDocuments:withReplyEvent:))]
         fn open_documents(&self, event: &NSAppleEventDescriptor, _reply: &NSAppleEventDescriptor) {
-            receive(paths(event), self.mtm());
+            let paths = paths(event);
+            // mfm 只登記開啟資料夾，會收到檔案一定是「在 Finder 中顯示」。取消選項之後，
+            // 執行中的程式還會繼續傳來，要轉給 Finder
+            let is_file = |path: &PathBuf| !path.is_dir() || is_package(path);
+            let (files, folders): (Vec<_>, Vec<_>) = paths.into_iter().partition(is_file);
+            if opens_folders() != Some(false) || files.is_empty() {
+                receive([folders, files].concat(), self.mtm());
+                return;
+            }
+            context_menu::reveal_in_finder(&files);
+            if !folders.is_empty() {
+                receive(folders, self.mtm());
+            } else if hook::context().is_none() {
+                // 只為了顯示檔案而啟動，不必開視窗
+                std::process::exit(0);
+            }
         }
 
         /// 「服務」裡的「在 mfm 中打開」，名稱對應 `Info.plist` 的 `NSMessage`。

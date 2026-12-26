@@ -113,13 +113,7 @@ impl Handler {
                 }
             }
             Command::Reveal => {
-                // 系統的功能會交給使用者選的程式，可能就是 mfm 自己
-                if super::opens_folders() == Some(true) {
-                    let failed = t("無法在 Finder 中顯示");
-                    finder_service("Finder/Reveal", &paths, failed);
-                } else {
-                    NSWorkspace::sharedWorkspace().activateFileViewerSelectingURLs(&urls(&paths));
-                }
+                reveal_in_finder(&paths);
             }
             Command::Terminal => {
                 let terminal = NSWorkspace::sharedWorkspace()
@@ -191,6 +185,11 @@ fn choose_application(mtm: MainThreadMarker) -> Option<PathBuf> {
         return None;
     }
     panel.URLs().firstObject()?.to_file_path()
+}
+
+/// 不用 `activateFileViewerSelectingURLs`，它會交給使用者選的程式，可能就是 mfm 自己。
+pub(super) fn reveal_in_finder(paths: &[PathBuf]) {
+    finder_service("Finder/Reveal", paths, t("無法在 Finder 中顯示"));
 }
 
 /// 使用 Finder 提供的服務，不需要自動化權限。`failed` 是沒有回應時的標題。

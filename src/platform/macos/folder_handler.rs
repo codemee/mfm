@@ -1,7 +1,8 @@
 //! 其他程式的「在 Finder 中顯示」改用 mfm。
 //!
-//! 系統讀取全域偏好設定的 `NSFileViewer` 決定由誰顯示檔案，改了立即生效；
-//! 指定的程式不在了就自動回到 Finder。直接開啟資料夾一律由 Finder 處理，
+//! 系統讀取全域偏好設定的 `NSFileViewer` 決定由誰顯示檔案，
+//! 指定的程式不在了就自動回到 Finder。每個程式第一次顯示檔案後就一直沿用當時的選擇，
+//! 所以取消之後仍會收到檔案，由 `open_event.rs` 轉給 Finder。直接開啟資料夾一律由 Finder 處理，
 //! `LSSetDefaultRoleHandlerForContentType` 對 `public.folder` 只會回報錯誤。
 
 use objc2_core_foundation::{
@@ -13,7 +14,6 @@ use objc2_foundation::NSBundle;
 use crate::i18n::t;
 
 const VIEWER: &str = "NSFileViewer";
-const FINDER: &str = "com.apple.finder";
 /// 接手之前的設定，存在 mfm 自己的偏好設定裡。
 const PREVIOUS: &str = "PreviousFileViewer";
 
@@ -83,9 +83,7 @@ pub fn set_opens_folders(on: bool) -> Result<(), String> {
         write(&own, PREVIOUS, viewer.as_deref()) && write(global(), VIEWER, Some(&id))
     } else {
         let previous = read(&own, PREVIOUS);
-        // 不能只刪除設定：執行中的程式不會發現它不見了，會繼續交給 mfm
-        let viewer = previous.as_deref().unwrap_or(FINDER);
-        write(global(), VIEWER, Some(viewer)) && write(&own, PREVIOUS, None)
+        write(global(), VIEWER, previous.as_deref()) && write(&own, PREVIOUS, None)
     };
     if done {
         Ok(())
