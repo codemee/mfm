@@ -10,12 +10,13 @@ use eframe::egui::{self, Key, Modifiers, Ui};
 use egui_dock::{DockArea, DockState, NodeIndex, NodePath, TabViewer};
 
 use crate::chrome;
-use crate::config::Config;
+use crate::config::{Shared, Store, Window};
 use crate::dnd::{self, Effect, Zone};
 use crate::i18n::{fill, t};
 use crate::layout;
 use crate::platform::{self, ContextMenu, MenuTarget, Shortcut, tip};
 use crate::preview::Preview;
+use crate::session::{Session, Start};
 use crate::settings::{self, Prefs};
 use crate::sidebar::Sidebar;
 use crate::tab::{Tab, TabColor, View};
@@ -443,23 +444,6 @@ fn notify(events: &Sender<Event>, ctx: &egui::Context, event: Event) {
     ctx.request_repaint();
 }
 
-/// 建立「新增資料夾」，名稱重複時加上編號。
-fn create_folder(parent: &Path) -> std::io::Result<PathBuf> {
-    for number in 1..1000 {
-        let name = match number {
-            1 => t("新增資料夾").to_owned(),
-            n => format!("{} ({n})", t("新增資料夾")),
-        };
-        let path = parent.join(name);
-        match std::fs::create_dir(&path) {
-            Ok(()) => return Ok(path),
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
-            Err(e) => return Err(e),
-        }
-    }
-    Err(std::io::ErrorKind::AlreadyExists.into())
-}
-
 pub struct App {
     events: (Sender<Event>, Receiver<Event>),
     /// 剪貼簿裡「剪下」中的項目，清單上淡化顯示。
@@ -487,19 +471,25 @@ pub struct App {
     problems: Vec<String>,
     settings_open: bool,
     settings_anchor: egui::Rect,
-    saved: String,
+    /// 所有視窗共用的設定檔。
+    store: Store,
+    /// 這個視窗自己的版面檔。
+    session: Session,
     last_save: Instant,
 }
 
 impl App {
-    pub fn new(cc: &eframe::CreationContext<'_>, config: Config) -> Self {
-        let mut prefs = config.prefs;
-        let mut background = config.preview_colors;
-        // 舊版把「與 FEditor 相同」記在底色設定裡
-        if background == "feditor" {
-            prefs.share_feditor = true;
-            background.clear();
-        }
+    pub fn new(cc: &eframe::CreationContext<'_>, start: Start, folder: Option<PathBuf>) -> Self {
+        let Start {
+            session,
+            window: config,
+            mut store,
+        } = start;
+        store.watch(&cc.egui_ctx);
+        let Shared {
+            favorites,
+            mut prefs,
+        } = store.current().clone();
         prefs.apply(&cc.egui_ctx);
         prefs.app_menu = platform::in_app_menu();
         let mut problems = prefs.problems();
@@ -513,14 +503,14 @@ impl App {
             .filter(|d| d.iter_all_tabs().next().is_some())
             .unwrap_or_else(|| DockState::new(vec![Tab::new(home_dir())]));
         // 上次開啟的資料夾可能已經不存在或磁碟未接上，錯誤會顯示在頁籤內
-        if let Some(path) = std::env::args_os().nth(1).map(PathBuf::from)
+        if let Some(path) = folder
             && path.is_dir()
         {
             dock.push_to_focused_leaf(Tab::new(path));
         }
         // Markdown 預覽裡的圖片
         egui_extras::install_image_loaders(&cc.egui_ctx);
-        let preview = Preview::new(background, prefs.clone());
+        let preview = Preview::new(config.preview_colors, prefs.clone());
         Self {
             events: channel(),
             cut: HashSet::new(),
@@ -531,7 +521,11 @@ impl App {
             tab_hover: dnd::TabHover::default(),
             show_hidden: config.show_hidden,
             window_size: config.window_size,
-            sidebar: Sidebar::new(config.favorites, config.quick_open, config.favorites_open),
+            sidebar: Sidebar::new(
+                favorites.unwrap_or_default(),
+                config.quick_open,
+                config.favorites_open,
+            ),
             show_sidebar: config.show_sidebar,
             sidebar_width: config.sidebar_width,
             icons: Icons::default(),
@@ -544,7 +538,8 @@ impl App {
             problems,
             settings_open: false,
             settings_anchor: egui::Rect::NOTHING,
-            saved: String::new(),
+            store,
+            session,
             last_save: Instant::now(),
         }
     }
@@ -800,7 +795,7 @@ impl App {
         };
         let (id, parent) = (tab.id, tab.path.clone());
         let (events, ctx) = (self.events.0.clone(), ctx.clone());
-        std::thread::spawn(move || match create_folder(&parent) {
+        std::thread::spawn(move || match platform::create_folder(&parent) {
             Ok(path) => notify(&events, &ctx, Event::Created(id, path)),
             Err(error) => eprintln!(
                 "{}",
@@ -826,7 +821,7 @@ impl App {
         }
     }
 
-    /// 複製、剪下、貼上、刪除、重新命名、新資料夾。
+    /// 複製、剪下、貼上、刪除、重新命名、新資料夾、復原。
     fn file_shortcuts(&mut self, ctx: &egui::Context, paste: bool) {
         let (copy, cut, shift) = ctx.input(|i| {
             (
@@ -841,6 +836,9 @@ impl App {
         }
         if pressed(Shortcut::NewFolder) {
             self.new_folder(ctx);
+        }
+        if pressed(Shortcut::Undo) {
+            platform::undo(self.changed(ctx));
         }
         // Windows 上 Shift+Delete 會以「剪下」事件送達，代表永久刪除
         let permanent = pressed(Shortcut::DeletePermanently) || (cut && shift);
@@ -1044,6 +1042,8 @@ impl App {
                         if more.clicked() {
                             self.settings_open = !self.settings_open;
                             if self.settings_open {
+                                // 其他視窗可能改了應用程式選單
+                                self.prefs.app_menu = platform::in_app_menu();
                                 // 配色檔可能剛改過
                                 self.apply_prefs(ui.ctx());
                             }
@@ -1169,30 +1169,45 @@ impl App {
         }
     }
 
-    fn save(&mut self) {
+    /// 和其他視窗同步最愛與偏好設定。
+    fn sync_shared(&mut self, ctx: &egui::Context, poll: bool) {
+        let mine = Shared {
+            favorites: Some(self.sidebar.favorites.clone()),
+            prefs: self.prefs.clone().with_system_state(&Prefs::default()),
+        };
+        let Some(new) = self.store.sync(&mine, poll) else {
+            return;
+        };
+        self.sidebar.favorites = new.favorites.unwrap_or_default();
+        if new.prefs != mine.prefs {
+            self.prefs = new.prefs.with_system_state(&self.prefs);
+            self.apply_prefs(ctx);
+        }
+        ctx.request_repaint();
+    }
+
+    /// 保存這個視窗的版面；`closing` 表示視窗正要關閉。
+    fn save(&mut self, closing: bool) {
         // 保存的永遠是完整版面
         let zoomed = self.unzoom();
         // 借用版面序列化，完成後放回
         let dock = std::mem::replace(&mut self.dock, DockState::new(Vec::new()));
-        let config = Config {
+        let config = Window {
             window_size: self.window_size,
             show_hidden: self.show_hidden,
             show_sidebar: self.show_sidebar,
             sidebar_width: self.sidebar_width,
-            favorites: Some(self.sidebar.favorites.clone()),
             quick_open: self.sidebar.quick_open,
             favorites_open: self.sidebar.favorites_open,
             dock: Some(dock),
             show_preview: self.show_preview,
             preview_width: self.preview_width,
             preview_colors: self.preview.colors.clone(),
-            prefs: self.prefs.clone(),
         };
-        if let Some(text) = config.serialize()
-            && text != self.saved
-        {
-            Config::write(&text);
-            self.saved = text;
+        if closing {
+            self.session.close(&config);
+        } else {
+            self.session.save(&config);
         }
         if let Some(dock) = config.dock {
             self.dock = dock;
@@ -1409,15 +1424,17 @@ impl eframe::App for App {
             self.dock = DockState::new(vec![Tab::new(home_dir())]);
             ctx.request_repaint();
         }
-        if self.last_save.elapsed() >= AUTOSAVE_INTERVAL {
-            self.save();
+        let due = self.last_save.elapsed() >= AUTOSAVE_INTERVAL;
+        self.sync_shared(&ctx, due);
+        if due {
+            self.save(false);
         }
         // 閒置時 egui 不會重繪，排定下一次自動保存
         ctx.request_repaint_after(AUTOSAVE_INTERVAL);
     }
 
     fn on_exit(&mut self) {
-        self.save();
+        self.save(true);
         platform::shutdown();
     }
 }

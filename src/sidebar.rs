@@ -77,7 +77,7 @@ pub struct Sidebar {
 }
 
 /// 第一次使用時的最愛：系統的常用資料夾。
-fn default_favorites() -> Vec<PathBuf> {
+pub fn default_favorites() -> Vec<PathBuf> {
     let Some(dirs) = directories::UserDirs::new() else {
         return Vec::new();
     };
@@ -103,9 +103,9 @@ fn fallback_name(path: &Path) -> String {
 }
 
 impl Sidebar {
-    pub fn new(favorites: Option<Vec<PathBuf>>, quick_open: bool, favorites_open: bool) -> Self {
+    pub fn new(favorites: Vec<PathBuf>, quick_open: bool, favorites_open: bool) -> Self {
         Self {
-            favorites: favorites.unwrap_or_else(default_favorites),
+            favorites,
             quick_open,
             favorites_open,
             drives: Vec::new(),
@@ -657,7 +657,7 @@ mod tests {
 
     #[test]
     fn adding_a_favorite_expands_the_section() {
-        let mut sidebar = Sidebar::new(Some(Vec::new()), true, false);
+        let mut sidebar = Sidebar::new(Vec::new(), true, false);
         sidebar.add_favorite("a".into());
         assert!(sidebar.favorites_open);
     }

@@ -11,6 +11,7 @@ mod layout;
 mod platform;
 mod preview;
 mod search;
+mod session;
 mod settings;
 mod sidebar;
 mod tab;
@@ -31,7 +32,11 @@ fn main() -> eframe::Result {
         // SAFETY: 在任何其他執行緒啟動之前、於 main 開頭設定。
         unsafe { std::env::set_var("WGPU_BACKEND", "dx12") };
     }
-    let config = config::Config::load();
+    let (id, folder) = session::parse_args(std::env::args_os().skip(1));
+    // 要還原的視窗已經由別的程序開啟
+    let Some(start) = session::start(config::dir(), id) else {
+        return Ok(());
+    };
     // macOS 執行時設定的圖示會蓋掉套件裡的 .icns，兩者要用同一張，Dock 上的大小才會一致。
     #[cfg(target_os = "macos")]
     let icon_png: &[u8] = include_bytes!("../assets/icon-macos.png");
@@ -52,13 +57,13 @@ fn main() -> eframe::Result {
             .with_title_shown(!chrome::TRANSPARENT)
             // winit 內建的拖放拿不到游標位置，改由本程式自己註冊
             .with_drag_and_drop(false)
-            .with_inner_size(config.window_size)
+            .with_inner_size(start.window.window_size)
             .with_min_inner_size([480.0, 320.0]),
         ..Default::default()
     };
     eframe::run_native(
         "mfm",
         options,
-        Box::new(move |cc| Ok(Box::new(app::App::new(cc, config)))),
+        Box::new(move |cc| Ok(Box::new(app::App::new(cc, start, folder)))),
     )
 }

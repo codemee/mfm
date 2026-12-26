@@ -12,13 +12,13 @@ use std::path::{Path, PathBuf};
 use super::copy::rename_exclusive;
 use super::xdg::encode;
 
-/// 移到垃圾桶；磁碟沒有垃圾桶時錯誤種類為 `Unsupported`。
-pub fn trash(path: &Path) -> Result<()> {
+/// 移到垃圾桶，回傳在垃圾桶裡的位置；磁碟沒有垃圾桶時錯誤種類為 `Unsupported`。
+pub fn trash(path: &Path) -> Result<PathBuf> {
     let home = directories::BaseDirs::new().map(|dirs| dirs.data_dir().join("Trash"));
     trash_with(path, home.as_deref())
 }
 
-fn trash_with(path: &Path, home: Option<&Path>) -> Result<()> {
+fn trash_with(path: &Path, home: Option<&Path>) -> Result<PathBuf> {
     // 只解析上層資料夾：要丟的是符號連結本身，不是它指向的檔案
     let name = path.file_name().ok_or(ErrorKind::InvalidInput)?;
     let parent = path
@@ -85,7 +85,7 @@ fn own_trash(bin: PathBuf, user: u32) -> Option<PathBuf> {
 }
 
 /// 先建立 `.trashinfo` 佔住名稱，再把項目移進去；失敗時不留下紀錄。
-fn put(path: &Path, recorded: &Path, bin: &Path) -> Result<()> {
+fn put(path: &Path, recorded: &Path, bin: &Path) -> Result<PathBuf> {
     let name = path.file_name().ok_or(ErrorKind::InvalidInput)?;
     let info = format!(
         "[Trash Info]\nPath={}\nDeletionDate={}\n",
@@ -115,11 +115,12 @@ fn put(path: &Path, recorded: &Path, bin: &Path) -> Result<()> {
             }
             Err(e) => return Err(e),
         };
+        let target = bin.join("files").join(name);
         let result = file
             .write_all(info.as_bytes())
-            .and_then(|()| rename_exclusive(path, &bin.join("files").join(name)));
+            .and_then(|()| rename_exclusive(path, &target));
         let Err(error) = result else {
-            return Ok(());
+            return Ok(target);
         };
         let _ = fs::remove_file(&info_path);
         match error.kind() {
@@ -130,6 +131,16 @@ fn put(path: &Path, recorded: &Path, bin: &Path) -> Result<()> {
             _ => return Err(error),
         }
     }
+}
+
+/// 項目從垃圾桶放回去之後，刪掉它的 `.trashinfo` 紀錄。
+pub fn untrashed(bin: &Path) {
+    let (Some(name), Some(root)) = (bin.file_name(), bin.ancestors().nth(2)) else {
+        return;
+    };
+    let mut name = name.to_os_string();
+    name.push(".trashinfo");
+    let _ = fs::remove_file(root.join("info").join(name));
 }
 
 /// `a.txt`、`a.2.txt`、`a.3.txt`…

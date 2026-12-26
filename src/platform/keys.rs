@@ -24,6 +24,7 @@ pub enum Shortcut {
     Preview,
     Favorite,
     ShowHidden,
+    Undo,
     Copy,
     Cut,
     Paste,
@@ -66,6 +67,7 @@ fn bindings(shortcut: Shortcut) -> &'static [Binding] {
         Preview => &[(ALT, Key::P)],
         Favorite => &[(COMMAND, Key::D)],
         ShowHidden => &[(COMMAND, Key::H)],
+        Undo => &[(COMMAND, Key::Z)],
         Copy => &[(COMMAND, Key::C)],
         Cut => &[(COMMAND, Key::X)],
         Paste => &[(COMMAND, Key::V)],
@@ -105,6 +107,7 @@ fn bindings(shortcut: Shortcut) -> &'static [Binding] {
         Preview => &[(COMMAND_SHIFT, Key::P), (ALT, Key::P)],
         Favorite => &[(COMMAND, Key::D)],
         ShowHidden => &[(COMMAND_SHIFT, Key::Period)],
+        Undo => &[(COMMAND, Key::Z)],
         Copy => &[(COMMAND, Key::C)],
         Cut => &[(COMMAND, Key::X)],
         Paste => &[(COMMAND, Key::V)],
@@ -132,15 +135,33 @@ fn matches(held: Modifiers, wanted: Modifiers) -> bool {
 
 /// 這一幀是否按了快捷鍵。
 pub fn pressed(ctx: &egui::Context, shortcut: Shortcut) -> bool {
+    // 復原：`Ctrl+Shift+Z` 通常是重做，不能當成復原；按住不放也只復原一次
+    let undo = shortcut == Shortcut::Undo;
+    let matches = |held: Modifiers, wanted: Modifiers| {
+        matches(held, wanted) && !(undo && (held.shift || held.alt))
+    };
+    let mut held_down = false;
     ctx.input_mut(|input| {
-        bindings(shortcut).iter().any(|&(modifiers, key)| {
+        let hit = bindings(shortcut).iter().any(|&(modifiers, key)| {
             let before = input.events.len();
             input.events.retain(|event| {
-                !matches!(event, egui::Event::Key { key: k, modifiers: m, pressed: true, .. }
-                    if *k == key && matches(*m, modifiers))
+                let egui::Event::Key {
+                    key: k,
+                    modifiers: m,
+                    pressed: true,
+                    repeat,
+                    ..
+                } = event
+                else {
+                    return true;
+                };
+                let hit = *k == key && matches(*m, modifiers);
+                held_down |= hit && *repeat;
+                !hit
             });
             input.events.len() != before
-        })
+        });
+        hit && !(undo && held_down)
     })
 }
 
@@ -248,6 +269,18 @@ mod tests {
         assert!(press(both, Key::Backspace, Shortcut::DeletePermanently));
         assert!(!press(both, Key::Backspace, Shortcut::Delete));
         assert!(!press(NONE, Key::Backspace, Shortcut::Delete));
+    }
+
+    #[test]
+    fn undo_is_not_redo() {
+        let command = if cfg!(target_os = "macos") {
+            Modifiers::MAC_CMD | Modifiers::COMMAND
+        } else {
+            Modifiers::CTRL | Modifiers::COMMAND
+        };
+        assert!(press(command, Key::Z, Shortcut::Undo));
+        assert!(!press(command | Modifiers::SHIFT, Key::Z, Shortcut::Undo));
+        assert!(!press(NONE, Key::Z, Shortcut::Undo));
     }
 
     #[test]

@@ -2,7 +2,10 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::i18n::t;
+
 mod keys;
+mod undo;
 pub use keys::{COMMAND_PREFIX, Shortcut, hint, pressed, tip};
 
 /// 要顯示右鍵功能表的對象。
@@ -40,7 +43,27 @@ mod fileops;
 #[cfg(not(windows))]
 mod transfer;
 #[cfg(not(windows))]
-pub use self::fileops::{delete, rename, transfer};
+pub use self::fileops::{delete, rename, transfer, undo};
+
+/// 建立「新增資料夾」，名稱重複時加上編號。
+pub fn create_folder(parent: &Path) -> std::io::Result<PathBuf> {
+    for number in 1..1000 {
+        let name = match number {
+            1 => t("新增資料夾").to_owned(),
+            n => format!("{} ({n})", t("新增資料夾")),
+        };
+        let path = parent.join(name);
+        match std::fs::create_dir(&path) {
+            Ok(()) => {
+                undo::record(vec![undo::Step::Created(path.clone())]);
+                return Ok(path);
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Err(std::io::ErrorKind::AlreadyExists.into())
+}
 
 /// 在介面裡繪製對話框；只有 Linux 需要，其他系統用自己的視窗。
 #[cfg(not(target_os = "linux"))]

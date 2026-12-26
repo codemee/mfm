@@ -36,7 +36,7 @@ pub use launch::open;
 pub use places::{drives, quick_access};
 pub use text::decode_ansi;
 pub use thumbnail::{content_thumbnail, is_online_only, large_icon, thumbnail};
-pub(super) use trash::trash;
+pub(super) use trash::{trash, untrashed};
 
 /// 有功能表或對話框等著回答，這時不處理快捷鍵。
 pub fn dialog_open() -> bool {

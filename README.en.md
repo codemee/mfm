@@ -165,6 +165,15 @@ On Linux the window matches other GNOME programs: rounded corners, a shadow and 
 - The active pane has an outline; keyboard shortcuts act on it.
 - Layout, tabs and window size are saved and restored.
 
+### Several windows
+
+Run mfm again to open another window. On macOS, run `open -n -a mfm` in a terminal.
+
+- Each window remembers its own tabs, panes, size, sidebar and preview pane.
+- Favorites and the settings under `⋯` are shared: a change in one window shows up in the others right away.
+- After you close every window, the ones you closed together come back together the next time you start mfm.
+- If you close one window and keep others open for more than a minute, that window is not restored. Running mfm within that minute brings it back.
+
 ### Grouping tabs by color
 
 Give tabs in different panes the same color, then show just that group.
@@ -407,8 +416,18 @@ Finder's menu cannot be embedded in other programs, so mfm provides similar entr
 | Move to Recycle Bin / Trash | `Delete` | `⌘⌫` |
 | Delete permanently | `Shift+Delete` | `⌥⌘⌫` |
 | Rename | `F2` | `F2` |
+| Undo a file operation | `Ctrl+Z` | `⌘Z` |
 | New folder | `Ctrl+Shift+N` | `⇧⌘N` |
 | Show hidden items | `Ctrl+H` | `⇧⌘.` |
+
+### Undo
+
+`Ctrl+Z` undoes moving, copying, renaming, deleting and creating folders. Press it again to go further back, up to 100 operations.
+
+- Undoing a copy or a new folder moves the extra items to the Recycle Bin (Trash); nothing is deleted permanently.
+- If something else now has the original name, it is never overwritten silently.
+- Permanent deletion cannot be undone. On Windows, a file you chose to replace cannot be brought back either.
+- Only operations done in mfm can be undone, and only until mfm is closed. Commands that other programs add to the context menu are not included.
 
 ### Drag and drop
 

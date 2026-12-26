@@ -153,6 +153,7 @@ fn shortcut_list(ui: &mut Ui) {
                 ("加到最愛", &[Favorite]),
                 ("顯示隱藏項目", &[ShowHidden]),
                 ("複製／剪下／貼上", &[Copy, Cut, Paste]),
+                ("復原檔案操作", &[Undo]),
                 ("刪除／永久刪除", &[Delete, DeletePermanently]),
                 ("重新命名", &[Rename]),
                 ("新增資料夾", &[NewFolder]),

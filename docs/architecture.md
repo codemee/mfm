@@ -35,7 +35,8 @@ src/
 ├─ tex.rs           把只有數學式的 .tex 切成一條條公式
 ├─ thumbs.rs        縮圖工作執行緒與快取
 ├─ dnd.rs           拖放規則與放置區域（與平台無關）
-├─ config.rs        設定讀寫
+├─ config.rs        設定的內容與讀寫，各視窗共用設定的同步
+├─ session.rs       每個視窗的版面檔，下次開啟時還原哪些視窗
 ├─ theme.rs         配色套用到介面、工具列圖示
 ├─ views/           詳細清單、圖示檢視、路徑列、框選
 └─ platform/
@@ -45,6 +46,7 @@ src/
    ├─ linux/        Linux 實作（見下方）
    ├─ transfer.rs、fileops.rs、compress.rs
    │                macOS 與 Linux 共用的複製、移動、刪除、改名與壓縮
+   ├─ undo.rs       復原紀錄，各平台共用
    └─ keys.rs       各平台的快捷鍵與提示文字
 assets/             應用程式圖示與產生腳本（`uv run assets/make_icon.py`，
                     macOS 版為 `uv run assets/make_macos_icon.py`）、
@@ -125,7 +127,8 @@ build.rs            Windows 內嵌圖示，macOS 內嵌 Info.plist
 
 ## Windows 整合要點
 
-- **右鍵功能表**：轉送 `IContextMenu2/3` 訊息讓子功能表正常運作；「重新命名」攔下來改在清單內編輯。
+- **右鍵功能表**：轉送 `IContextMenu2/3` 訊息讓子功能表正常運作；「重新命名」攔下來改在清單內編輯，刪除、貼上與新增資料夾攔下來由 mfm 執行，才能復原。
+- **復原**：系統沒有公開檔案總管的復原功能，改用 `IFileOperationProgressSink` 記下每個項目的新位置，再倒著搬回去。資源回收筒裡的項目直接用 `MoveFileExW` 改名放回原處。
 - **剪貼簿**：`CF_HDROP` 加 `Preferred DropEffect`，與檔案總管互通。
 - **鍵盤**：剪貼簿只有檔案時 egui 收不到 `Ctrl+V` 事件，改由視窗 subclass 攔截。
 - **拖放**：停用 winit 內建拖放，自行實作 `IDropTarget`。介面每一幀公布「哪塊區域代表哪個資料夾」，系統通知時據此查詢。
@@ -256,7 +259,23 @@ build.rs            Windows 內嵌圖示，macOS 內嵌 Info.plist
 
 ## 設定檔
 
-位置：Windows 為 `%APPDATA%\mfm\config\layout.ron`，macOS 為 `~/Library/Application Support/mfm/layout.ron`，Linux 為 `~/.config/mfm/layout.ron`。每 5 秒與結束時保存，先寫暫存檔再改名。
+位置：Windows 為 `%APPDATA%\mfm\config`，macOS 為 `~/Library/Application Support/mfm`，Linux 為 `~/.config/mfm`。寫入時先寫暫存檔再改名。
+
+每個視窗是獨立的行程，彼此只透過這個資料夾溝通：
+
+| 檔案 | 內容 | 寫入時機 |
+|---|---|---|
+| `settings.ron` | 所有視窗共用：最愛、`⋯` 的設定 | 有變更時立刻寫入 |
+| `windows/編號.ron` | 開著的視窗：版面、大小、側邊欄與預覽窗格 | 有變更時每 5 秒 |
+| `windows/編號.closed.ron` | 關閉的視窗，修改時間就是關閉的時間 | 關閉時由上一個檔案改名 |
+| `windows/編號.lock` | 視窗開著時由它的行程鎖住 | |
+| `lock` | 更動以上檔案時輪流使用的鎖 | |
+| `layout.ron` | 0.2.3 以前的設定，只讀不寫；還沒有上面的檔案時沿用它的內容 | |
+
+- **同步**：每個視窗監看 `settings.ron`，另外每 5 秒讀一次，沒有通知的網路磁碟也會更新。寫入前先讀出檔案，只套用自己改過的項目，兩個視窗同時更改時都會留下來。
+- **還原**：啟動時沒有其他視窗開著，就還原 `windows` 裡所有的視窗：自己開最近的一個，其餘用 `mfm --window 編號` 各開一個行程。沒有正常關閉（當機、關機）的視窗也包含在內。
+- **哪些不還原**：使用者只能逐一關閉視窗，所以用時間分辨是只關一個還是全部結束。關閉超過 1 分鐘而還有其他視窗開著，就由那些視窗刪除它的檔案。
+- **已有視窗時再開啟**：先接回剛關閉的視窗；沒有的話，從最近有變動的視窗複製版面。
 
 使用 RON 而非 JSON，因為版面資料含有無限大的座標值，JSON 無法往返。
 
