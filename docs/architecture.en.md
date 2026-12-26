@@ -33,7 +33,8 @@ src/
 ├─ preview.rs       preview pane
 ├─ thumbs.rs        thumbnail workers and cache
 ├─ dnd.rs           drag-and-drop rules and drop zones (portable)
-├─ config.rs        settings
+├─ config.rs        settings, and keeping shared settings in sync between windows
+├─ session.rs       one layout file per window, and which windows to restore
 ├─ theme.rs         applies color schemes, toolbar icons
 ├─ views/           details list, icon view, path bar, box selection
 └─ platform/
@@ -245,7 +246,23 @@ Some features rely on external programs; if one is not installed, only that feat
 
 ## Settings file
 
-`%APPDATA%\mfm\config\layout.ron` on Windows, `~/Library/Application Support/mfm/layout.ron` on macOS, `~/.config/mfm/layout.ron` on Linux, saved every 5 seconds and on exit (temporary file, then rename).
+Location: `%APPDATA%\mfm\config` on Windows, `~/Library/Application Support/mfm` on macOS, `~/.config/mfm` on Linux. Files are written to a temporary file, then renamed.
+
+Each window is a separate process, and windows communicate only through this folder:
+
+| File | Contents | Written |
+|---|---|---|
+| `settings.ron` | Shared by all windows: favorites and the `⋯` settings | As soon as something changes |
+| `windows/N.ron` | An open window: layout, size, sidebar and preview pane | Every 5 seconds if changed |
+| `windows/N.closed.ron` | A closed window; its modification time is when it was closed | Renamed from the file above on closing |
+| `windows/N.lock` | Locked by the window's process while it is open | |
+| `lock` | Lock taken while changing the files above | |
+| `layout.ron` | Settings from 0.2.3 and earlier; read only, used until the files above exist | |
+
+- **Sync**: every window watches `settings.ron` and also reads it every 5 seconds, which covers network drives without notifications. Before writing, a window reads the file and applies only what it changed, so simultaneous changes in two windows are both kept.
+- **Restore**: when mfm starts and no other window is open, it restores every window in `windows`: the latest one itself, and the others by starting `mfm --window N` for each. Windows that did not close normally (crash, shutdown) are included.
+- **What is not restored**: windows can only be closed one at a time, so time tells closing one window from closing them all. When a window has been closed for more than a minute while others are open, those windows delete its file.
+- **Starting mfm while windows are open**: it reopens a window that was just closed, or else copies the layout of the window that changed last.
 
 RON is used instead of JSON because the layout data contains infinite coordinates, which JSON cannot round-trip.
 
