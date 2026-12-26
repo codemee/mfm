@@ -77,6 +77,22 @@ const ENGLISH: &[(&str, &str)] = &[
         "Filtered: {shown} of {total} items",
     ),
     ("{shown} 個項目", "{shown} items"),
+    (
+        "搜尋中，已找到 {count} 個項目",
+        "Searching, {count} items found so far",
+    ),
+    (
+        "找到 {count} 個項目（含子資料夾）",
+        "{count} items found (including subfolders)",
+    ),
+    (
+        "　只列出前 {limit} 個",
+        "  only the first {limit} are listed",
+    ),
+    (
+        "　{count} 個資料夾無法讀取",
+        "  {count} folders could not be read",
+    ),
     ("　已選取 {count} 個", "  {count} selected"),
     (
         "　｜　窗格已放大，雙擊頁籤還原",
@@ -353,6 +369,8 @@ const ENGLISH: &[(&str, &str)] = &[
     ("重新整理", "Refresh"),
     ("輸入路徑", "Edit path"),
     ("篩選", "Filter"),
+    ("搜尋子資料夾", "Search subfolders"),
+    ("開啟所在資料夾", "Open containing folder"),
     ("詳細清單／中圖示／大圖示", "Details / medium / large"),
     ("側邊欄", "Sidebar"),
     ("顯示隱藏項目", "Show hidden items"),
@@ -361,6 +379,10 @@ const ENGLISH: &[(&str, &str)] = &[
     ("重新命名", "Rename"),
     ("全選／取消選取", "Select all / none"),
     ("篩選…", "Filter…"),
+    ("搜尋子資料夾…", "Search subfolders…"),
+    ("包含子資料夾", "Include subfolders"),
+    ("位置", "Location"),
+    ("目前資料夾", "This folder"),
     ("取消篩選 (Esc)", "Clear filter (Esc)"),
     // macOS 的右鍵功能表
     ("打開", "Open"),

@@ -10,6 +10,7 @@ mod i18n;
 mod layout;
 mod platform;
 mod preview;
+mod search;
 mod session;
 mod settings;
 mod sidebar;

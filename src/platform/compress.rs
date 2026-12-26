@@ -4,7 +4,7 @@
 
 use std::ffi::OsString;
 use std::io::{Error, Read, Result};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
 
@@ -13,12 +13,21 @@ use super::native::copy::rename_exclusive;
 use super::transfer::{Progress, temporary, unique};
 use crate::i18n::t;
 
-/// 壓縮同一個資料夾裡的項目，回傳產生的檔案；取消時回傳 `None`。
+/// 包含所有項目的最內層資料夾。
+fn common_folder(paths: &[PathBuf]) -> Option<&Path> {
+    let first = paths.first()?.parent()?;
+    first.ancestors().find(|folder| {
+        paths
+            .iter()
+            .all(|p| p.parent().is_some_and(|p| p.starts_with(folder)))
+    })
+}
+
+/// 壓縮後回傳產生的檔案；取消時回傳 `None`。
+///
+/// 項目來自不同的資料夾時，放在共同的上層資料夾，並保留各自的相對位置，同名的檔案才不會混在一起。
 pub fn compress(paths: &[PathBuf], progress: &Progress) -> Result<Option<PathBuf>> {
-    let folder = paths
-        .first()
-        .and_then(|p| p.parent())
-        .ok_or_else(|| Error::other(t("無法處理這個項目")))?;
+    let folder = common_folder(paths).ok_or_else(|| Error::other(t("無法處理這個項目")))?;
     let name = match paths {
         [path] => {
             progress.set_name(path);
@@ -111,6 +120,28 @@ mod tests {
             );
         }
         assert!(out.join("@x.txt").exists() && out.join("-y.txt").exists());
+        // 搜尋結果來自不同的資料夾，同名的檔案各自保留
+        std::fs::create_dir_all(dir.join("甲/乙")).unwrap();
+        std::fs::write(dir.join("甲/同名.txt"), "1").unwrap();
+        std::fs::write(dir.join("甲/乙/同名.txt"), "2").unwrap();
+        let apart = [dir.join("甲/乙/同名.txt"), dir.join("甲/同名.txt")];
+        let archive = compress(&apart, &progress).unwrap().unwrap();
+        assert_eq!(archive.parent(), Some(dir.join("甲").as_path()));
+        let mut list = Command::new(if cfg!(target_os = "macos") {
+            "/usr/bin/tar"
+        } else {
+            "unzip"
+        });
+        let list = list
+            .arg(if cfg!(target_os = "macos") {
+                "-tf"
+            } else {
+                "-Z1"
+            })
+            .arg(&archive)
+            .output()
+            .unwrap();
+        assert_eq!(String::from_utf8_lossy(&list.stdout).lines().count(), 2);
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

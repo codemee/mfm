@@ -13,6 +13,10 @@ pub enum Shortcut {
     Open,
     EditPath,
     Filter,
+    /// 連子資料夾一起找。
+    Search,
+    /// 開啟項目所在的資料夾。
+    Locate,
     Details,
     Grid,
     Large,
@@ -52,6 +56,8 @@ fn bindings(shortcut: Shortcut) -> &'static [Binding] {
         Up => &[(ALT, Key::ArrowUp)],
         Refresh => &[(NONE, Key::F5)],
         Open => &[(NONE, Key::Enter)],
+        Locate => &[(COMMAND, Key::Enter)],
+        Search => &[(COMMAND_SHIFT, Key::F)],
         EditPath => &[(COMMAND, Key::L)],
         Filter => &[(COMMAND, Key::F)],
         Details => &[(COMMAND, Key::Num1)],
@@ -90,6 +96,8 @@ fn bindings(shortcut: Shortcut) -> &'static [Binding] {
             (COMMAND, Key::ArrowDown),
             (COMMAND, Key::O),
         ],
+        Locate => &[(COMMAND, Key::Enter)],
+        Search => &[(COMMAND_SHIFT, Key::F)],
         EditPath => &[(COMMAND, Key::L), (COMMAND_SHIFT, Key::G)],
         Filter => &[(COMMAND, Key::F)],
         Details => &[(COMMAND, Key::Num1)],
@@ -278,5 +286,7 @@ mod tests {
     #[test]
     fn enter_opens() {
         assert!(press(NONE, Key::Enter, Shortcut::Open));
+        assert!(!press(COMMAND, Key::Enter, Shortcut::Open));
+        assert!(press(COMMAND, Key::Enter, Shortcut::Locate));
     }
 }

@@ -18,7 +18,7 @@ use windows::Win32::UI::Shell::Common::ITEMIDLIST;
 use windows::Win32::UI::Shell::{
     CMF_CANRENAME, CMF_EXPLORE, CMF_EXTENDEDVERBS, CMF_NORMAL, CMINVOKECOMMANDINFO,
     CMINVOKECOMMANDINFOEX, GCS_VERBW, IContextMenu, IContextMenu2, IContextMenu3, IShellFolder,
-    SHBindToObject, SHBindToParent,
+    SHBindToObject, SHBindToParent, SHGetDesktopFolder,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DispatchMessageW, GetCursorPos,
@@ -215,6 +215,20 @@ unsafe fn context_menu_for(window: HWND, target: &MenuTarget) -> Result<(IContex
                     .iter()
                     .map(|p| Pidl::parse(p))
                     .collect::<Result<Vec<_>>>()?;
+                let folder = paths
+                    .first()
+                    .and_then(|p| p.parent())
+                    .map(Path::to_path_buf)
+                    .unwrap_or_default();
+                // 搜尋結果可能來自不同的資料夾；`GetUIObjectOf` 的項目必須在同一個資料夾，
+                // 混用會對到第一個資料夾裡的同名檔案
+                if paths.iter().any(|p| p.parent() != Some(folder.as_path())) {
+                    let ids: Vec<*const ITEMIDLIST> =
+                        pidls.iter().map(|p| p.0.cast_const()).collect();
+                    // 桌面是命名空間的最上層，可以接受絕對路徑的項目
+                    let menu = SHGetDesktopFolder()?.GetUIObjectOf(window, &ids, None)?;
+                    return Ok((menu, folder));
+                }
                 let mut parent: Option<IShellFolder> = None;
                 let mut children: Vec<*const ITEMIDLIST> = Vec::new();
                 for pidl in &pidls {
@@ -224,11 +238,6 @@ unsafe fn context_menu_for(window: HWND, target: &MenuTarget) -> Result<(IContex
                     parent.get_or_insert(folder);
                     children.push(child);
                 }
-                let folder = paths
-                    .first()
-                    .and_then(|p| p.parent())
-                    .map(Path::to_path_buf)
-                    .unwrap_or_default();
                 let parent = parent.ok_or_else(windows::core::Error::empty)?;
                 let menu = parent.GetUIObjectOf(window, &children, None)?;
                 Ok((menu, folder))
@@ -433,6 +442,46 @@ mod tests {
                 assert_eq!(verbs.iter().any(|v| v == "delete"), items, "{verbs:?}");
                 DestroyMenu(popup).unwrap();
             }
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// 搜尋結果來自不同的資料夾時，指令要作用在選取的檔案，而不是第一個資料夾裡的同名檔案。
+    #[test]
+    fn menu_commands_reach_items_in_different_folders() {
+        let dir = std::env::temp_dir().join(format!("mfm-menu-apart-{}", std::process::id()));
+        let (one, two) = (dir.join("one"), dir.join("two"));
+        for folder in [&one, &two] {
+            std::fs::create_dir_all(folder).unwrap();
+            for name in ["a.txt", "b.txt"] {
+                std::fs::write(folder.join(name), name).unwrap();
+            }
+        }
+        let paths = vec![one.join("a.txt"), two.join("b.txt")];
+        unsafe {
+            let _ = OleInitialize(None);
+            let window = create_owner_window().unwrap();
+            let (menu, folder) =
+                context_menu_for(window, &MenuTarget::Items(paths.clone())).unwrap();
+            let popup = CreatePopupMenu().unwrap();
+            fill(&menu, popup, false, false).unwrap();
+            assert!(GetMenuItemCount(Some(popup)) > 2);
+            let copy = (0..GetMenuItemCount(Some(popup)))
+                .map(|i| GetMenuItemID(popup, i))
+                .filter(|id| (FIRST_ID..=LAST_ID).contains(id))
+                .find(|id| verb(&menu, id - FIRST_ID) == "copy")
+                .expect("功能表要有「複製」");
+            invoke(&menu, window, copy - FIRST_ID, &folder, POINT::default()).unwrap();
+            DestroyMenu(popup).unwrap();
+            let (mut copied, _) = crate::platform::clipboard_get().unwrap();
+            copied.sort();
+            // 暫存資料夾可能是 8.3 短檔名，比較前先統一
+            let real = |p: &PathBuf| p.canonicalize().unwrap();
+            assert_eq!(
+                copied.iter().map(real).collect::<Vec<_>>(),
+                paths.iter().map(real).collect::<Vec<_>>()
+            );
+            crate::platform::clipboard_clear();
         }
         std::fs::remove_dir_all(dir).unwrap();
     }
