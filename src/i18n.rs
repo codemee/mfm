@@ -137,6 +137,24 @@ const ENGLISH: &[(&str, &str)] = &[
     ("深色配色", "Dark scheme"),
     ("預設淺色", "Default light"),
     ("沿用 FEditor 的配色", "Use FEditor's schemes"),
+    ("桌面整合", "Desktop"),
+    ("加入應用程式選單", "Add to the application menu"),
+    (
+        "在應用程式選單與 Dock 顯示 mfm 的圖示；搬動執行檔後，下次啟動會自動更新",
+        "Shows mfm with its icon in the application menu and the dock. If you move the program, this is updated the next time it starts.",
+    ),
+    (
+        "無法更新應用程式選單：{path}：{error}",
+        "Cannot update the application menu: {path}: {error}",
+    ),
+    (
+        "{path} 不是 mfm 建立的，沒有更動",
+        "{path} was not created by mfm and has not been changed",
+    ),
+    (
+        "執行檔的路徑不能用在應用程式選單：{path}",
+        "The program's path cannot be used in the application menu: {path}",
+    ),
     ("配色資料夾", "Themes folder"),
     ("語法資料夾", "Syntax folder"),
     // 自訂配色檔與語法檔的錯誤
@@ -550,6 +568,7 @@ mod tests {
             include_str!("platform/linux/archive.rs"),
             include_str!("platform/linux/context_menu.rs"),
             include_str!("platform/linux/copy.rs"),
+            include_str!("platform/linux/desktop_entry.rs"),
             include_str!("platform/linux/dialogs.rs"),
             include_str!("platform/linux/launch.rs"),
             include_str!("platform/linux/places.rs"),

@@ -479,7 +479,12 @@ impl App {
             background.clear();
         }
         prefs.apply(&cc.egui_ctx);
-        let problems = prefs.problems();
+        prefs.app_menu = platform::in_app_menu();
+        let mut problems = prefs.problems();
+        // 執行檔可能搬了位置
+        if prefs.app_menu == Some(true) {
+            problems.extend(platform::set_app_menu(true).err());
+        }
         platform::init(cc, &cc.egui_ctx);
         let mut dock = config
             .dock
@@ -1072,8 +1077,14 @@ impl App {
         let mut prefs = self.prefs.clone();
         self.settings_open = settings::show(ctx, self.settings_anchor, &mut prefs, &self.problems);
         if prefs != self.prefs {
+            let mut failed = None;
+            if prefs.app_menu != self.prefs.app_menu {
+                failed = platform::set_app_menu(prefs.app_menu == Some(true)).err();
+                prefs.app_menu = platform::in_app_menu();
+            }
             self.prefs = prefs;
             self.apply_prefs(ctx);
+            self.problems.extend(failed);
             ctx.request_repaint();
         }
     }

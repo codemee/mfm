@@ -49,14 +49,16 @@ tar -xzf mfm-VERSION-linux-arm64.tar.gz
 ./mfm-VERSION-linux-arm64/mfm
 ```
 
-To add it to the application menu, run this in the extracted folder:
+To show mfm with its icon in the application menu and the dock:
 
-```bash
-install -Dm755 mfm ~/.local/bin/mfm
-install -Dm644 mfm.png ~/.local/share/icons/hicolor/256x256/apps/mfm.png
-install -Dm644 mfm.desktop ~/.local/share/applications/mfm.desktop
-sed -i "s|^Exec=mfm|Exec=$HOME/.local/bin/mfm|" ~/.local/share/applications/mfm.desktop
-```
+1. Put `mfm` in a permanent place, such as `~/.local/bin`.
+2. Open mfm, click `⋯` at the top right and tick "Add to the application menu".
+3. Reopen mfm; the dock now shows its icon.
+
+![Add to the application menu](docs/images/app-menu.en.png)
+
+- If you move `mfm` later, this is updated the next time it starts.
+- Untick the option to remove it.
 
 To check a download, compare the output of these commands with `SHA256SUMS.txt` on the same page:
 
@@ -300,6 +302,7 @@ Items that normally have only an icon, such as folders, archives and programs, s
 |---|---|
 | Language | Follow system, 中文, English |
 | Appearance | Follow system, light, dark |
+| Desktop (Linux) | Add mfm and its icon to the application menu |
 | Light / dark scheme | Built-in and custom schemes (dark defaults to EVA) |
 | Use FEditor's schemes | With [FEditor](https://github.com/codemee/feditor) installed, use the schemes chosen there |
 
