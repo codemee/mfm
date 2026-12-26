@@ -53,14 +53,35 @@ fn themes() -> &'static [Theme] {
     })
 }
 
-fn current_theme() -> Option<String> {
+fn setting(schema: &str, key: &str) -> Option<String> {
     let output = Command::new("gsettings")
-        .args(["get", "org.gnome.desktop.interface", "icon-theme"])
+        .args(["get", schema, key])
         .output()
         .ok()?;
-    let name = String::from_utf8(output.stdout).ok()?;
-    let name = name.trim().trim_matches('\'');
-    (!name.is_empty()).then(|| name.to_owned())
+    let value = String::from_utf8(output.stdout).ok()?;
+    let value = value.trim().trim_matches('\'');
+    (!value.is_empty()).then(|| value.to_owned())
+}
+
+fn current_theme() -> Option<String> {
+    setting("org.gnome.desktop.interface", "icon-theme")
+}
+
+/// 系統設定的視窗按鈕位置。其他桌面不使用這個設定，讀到的只是預設值。
+pub fn button_layout() -> Option<String> {
+    let desktop = std::env::var("XDG_CURRENT_DESKTOP").ok()?;
+    let gnome = desktop.split(':').any(|d| d.eq_ignore_ascii_case("gnome"));
+    let layout = || setting("org.gnome.desktop.wm.preferences", "button-layout");
+    gnome.then(layout).flatten()
+}
+
+/// 主題的視窗按鈕圖示，例如 `window-close`。只有透明度有意義，顏色由呼叫端決定。
+pub fn caption_icon(name: &str, size: usize) -> Option<Pixels> {
+    let mut image = read(&find(&format!("{name}-symbolic"), size)?, size)?;
+    for pixel in image.pixels_mut() {
+        pixel.0 = [255, 255, 255, pixel.0[3]];
+    }
+    Some(raw(image))
 }
 
 fn icon_dirs() -> &'static [PathBuf] {

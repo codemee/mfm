@@ -43,6 +43,8 @@ fn main() -> eframe::Result {
             .with_icon(icon)
             // 主工具列兼任標題列
             .with_decorations(!chrome::CUSTOM)
+            // 圓角外面要看得到後面的視窗
+            .with_transparent(chrome::ROUNDED)
             // 以下三項只在 macOS 有作用：內容延伸到標題列底下，標題列不畫底色與文字
             .with_fullsize_content_view(chrome::TRANSPARENT)
             .with_titlebar_shown(!chrome::TRANSPARENT)

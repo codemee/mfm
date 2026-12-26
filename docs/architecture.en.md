@@ -207,7 +207,18 @@ Some features rely on external programs; if one is not installed, only that feat
 - **Icons**: found through the icon theme specification, in the current theme first and then in the themes it inherits. The theme name comes from `gsettings`; restart mfm after changing it.
 - **Sidebar**: disks come from `/proc/self/mounts`. Only the root, `/media`, `/mnt` and other user disks are listed, plus network disks connected in GNOME Files (`$XDG_RUNTIME_DIR/gvfs`); disks that are not mounted are left out. Quick access is the home folder, the XDG user folders and the GNOME Files bookmarks.
 - **Diagram fonts**: DejaVu Sans Mono and Noto Sans CJK first, otherwise `fc-match` is asked.
-- **Title bar**: the system title bar is removed and drawn by mfm, as on Windows and in FEditor. A 5-point zone around the window starts a resize through the window manager (`chrome::resize_edges`).
+- **Title bar**: on Wayland, GNOME does not draw window frames for programs; the buttons, rounded corners and shadows of GTK programs are drawn by GTK itself. mfm draws the same look:
+
+  | Part | How |
+  |---|---|
+  | Rounded corners | The window is transparent and its background is a rounded rectangle with a 12-point radius (`chrome::window_background`); corners are square when maximized or full screen |
+  | Shadow | On Wayland, a subsurface below the main window (`shadow.rs`); none on X11 |
+  | Button icons | `window-*-symbolic` from the icon theme, otherwise drawn by mfm |
+  | Button placement | GNOME's `button-layout` setting, read at startup; always on the right on other desktops |
+  | Resizing | A 5-point zone around the window hands over to the window manager (`chrome::resize_edges`) |
+
+  - No area may paint its own full background, or it would cover the rounded corners. The dialog backdrop is drawn by mfm for the same reason.
+  - winit does not report when a window is tiled to half the screen, so its corners stay rounded.
 - **Application menu** (`desktop_entry.rs`): a Linux program cannot contain its own icon, so the menu and dock icons come from these files, as in FEditor.
 
   | Location (under `~/.local/share`) | Contents |

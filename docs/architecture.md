@@ -208,7 +208,18 @@ build.rs            Windows 內嵌圖示，macOS 內嵌 Info.plist
 - **圖示**：依圖示主題規格找檔案，先看目前的主題，再看它繼承的主題。主題名稱由 `gsettings` 取得，改變後重新開啟 mfm 才會更新。
 - **側邊欄**：磁碟來自 `/proc/self/mounts`，只列根目錄、`/media`、`/mnt` 等使用者的磁碟，以及在「檔案」裡連線的網路磁碟（`$XDG_RUNTIME_DIR/gvfs`）；還沒掛載的不列出。快速存取是家目錄、XDG 使用者資料夾，以及「檔案」的書籤。
 - **圖表字型**：先找 DejaVu Sans Mono 與 Noto Sans CJK，沒有時用 `fc-match` 詢問系統。
-- **標題列**：和 Windows 一樣拿掉系統標題列自繪，做法與 FEditor 相同。視窗四周 5 點寬的區域負責縮放，按下去交給視窗管理員（`chrome::resize_edges`）。
+- **標題列**：GNOME 在 Wayland 上不替程式畫視窗外框，GTK 程式的按鈕、圓角與陰影也是 GTK 自己畫的。mfm 照同樣的外觀自繪：
+
+  | 部分 | 做法 |
+  |---|---|
+  | 圓角 | 視窗設為透明，底色畫成半徑 12 點的圓角矩形（`chrome::window_background`）；最大化與全螢幕時是方角 |
+  | 陰影 | Wayland 在主視窗底下放一個子表面（`shadow.rs`）；X11 沒有陰影 |
+  | 按鈕圖示 | 圖示主題的 `window-*-symbolic`，沒有時自己畫 |
+  | 按鈕位置 | GNOME 的 `button-layout` 設定，啟動時讀取；其他桌面固定在右邊 |
+  | 縮放 | 視窗四周 5 點寬的區域，按下去交給視窗管理員（`chrome::resize_edges`） |
+
+  - 各區塊不能另外鋪滿底色，否則會蓋掉圓角；對話框的遮罩也因此自己畫。
+  - winit 不提供「貼齊半邊螢幕」的狀態，這時仍是圓角。
 - **應用程式選單**（`desktop_entry.rs`）：執行檔不能內嵌圖示，選單與 Dock 的圖示由下列檔案提供，做法與 FEditor 相同。
 
   | 位置（`~/.local/share` 底下） | 內容 |

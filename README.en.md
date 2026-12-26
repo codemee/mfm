@@ -138,7 +138,7 @@ A few features use other programs on the system. Without them, only that feature
 
 ## Toolbar
 
-The title bar doubles as the toolbar. Drag an empty spot to move the window; double-click to maximize or restore. macOS keeps its red, yellow and green buttons on the left, and double-clicking follows your choice in System Settings → Desktop & Dock.
+The title bar doubles as the toolbar. Drag an empty spot to move the window; double-click to maximize or restore. macOS keeps its red, yellow and green buttons on the left, and double-clicking follows your choice in System Settings → Desktop & Dock. On Linux, the button positions follow the GNOME setting.
 
 | Button | Does | Windows | macOS |
 |:-:|---|---|---|

@@ -956,7 +956,7 @@ impl App {
 
     /// 主工具列（兼標題列）：左邊是窗格開關，右邊是設定與視窗按鈕。
     fn toolbar(&mut self, ui: &mut Ui) {
-        let mut frame = egui::Frame::side_top_panel(ui.style());
+        let mut frame = egui::Frame::side_top_panel(ui.style()).fill(egui::Color32::TRANSPARENT);
         if chrome::CUSTOM {
             // 視窗按鈕要貼齊上緣與右緣
             frame.inner_margin.top = 0;
@@ -989,6 +989,7 @@ impl App {
                         ui.add_space(platform::title_bar_inset());
                     }
                     if chrome::CUSTOM {
+                        chrome::caption_buttons(ui, chrome::Side::Left);
                         chrome::app_icon(ui);
                     }
                     let hint = tip(t("顯示／隱藏資料夾樹"), Shortcut::Sidebar);
@@ -1004,8 +1005,7 @@ impl App {
                     let layout = egui::Layout::right_to_left(egui::Align::Center);
                     ui.with_layout(layout, |ui| {
                         if chrome::CUSTOM {
-                            chrome::caption_buttons(ui);
-                            chrome::separator(ui);
+                            chrome::caption_buttons(ui, chrome::Side::Right);
                         }
                         let mut hint = t("設定（語言、外觀、配色）").to_owned();
                         if !self.problems.is_empty() {
@@ -1180,6 +1180,12 @@ impl App {
 }
 
 impl eframe::App for App {
+    /// 圓角外面要完全透明。
+    #[cfg(target_os = "linux")]
+    fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
+        [0.0; 4]
+    }
+
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         // 啟動時介面縮放一律是 1，保存的大小要換算回未縮放的點
@@ -1206,17 +1212,13 @@ impl eframe::App for App {
         }
 
         platform::apply_window_icon();
+        // 各區塊都不另外鋪底色，才不會蓋掉視窗的圓角
+        chrome::window_background(ui);
         let mut actions = Vec::new();
         let mut sidebar_zones = Vec::new();
         self.toolbar(ui);
         // 快捷鍵可能關掉頁籤，工具列可能換了篩選
         self.check_color_filter();
-        // 根 `Ui` 沒有底色，側邊欄與預覽窗格外框周圍的留白也要鋪滿主題背景
-        ui.painter().rect_filled(
-            ui.available_rect_before_wrap(),
-            egui::CornerRadius::ZERO,
-            ui.visuals().panel_fill,
-        );
         self.sidebar_panel(ui, &mut actions, &mut sidebar_zones);
         self.preview_panel(ui);
         let mut viewer = Viewer {
@@ -1277,11 +1279,7 @@ impl eframe::App for App {
         // 版面切換與讀檔會產生新的 `DockState`，內建文字每次都要設定
         self.dock.translations.accessibility.add_button = tip(t("新增頁籤"), Shortcut::NewTab);
         egui::CentralPanel::default()
-            .frame(
-                egui::Frame::new()
-                    .fill(ui.visuals().panel_fill)
-                    .inner_margin(GAP as i8),
-            )
+            .frame(egui::Frame::new().inner_margin(GAP as i8))
             .show(ui, |ui| {
                 let focused = show_dock(ui, &mut self.dock, &mut viewer, style, splits);
                 for &(rect, hovered) in &viewer.crosses {

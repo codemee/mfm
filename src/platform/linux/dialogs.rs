@@ -238,7 +238,15 @@ fn show_alert(ctx: &egui::Context, request: &mut Request) -> Option<usize> {
     let mut pressed = None;
     let id = egui::Id::unique(("dialog", request.number));
     let frame = egui::Frame::popup(&ctx.global_style()).inner_margin(16.0);
-    egui::Modal::new(id).frame(frame).show(ctx, |ui| {
+    // egui 的遮罩是方的，會露出視窗的圓角，改由自己畫
+    let below = egui::LayerId::new(egui::Order::Middle, egui::Id::unique("dialog-backdrop"));
+    ctx.layer_painter(below).rect_filled(
+        ctx.content_rect(),
+        crate::chrome::window_corners(ctx),
+        egui::Color32::from_black_alpha(100),
+    );
+    let modal = egui::Modal::new(id).backdrop_color(egui::Color32::TRANSPARENT);
+    modal.frame(frame).show(ctx, |ui| {
         ui.set_width(WIDTH);
         ui.label(RichText::new(&alert.title).strong().size(16.0));
         ui.add_space(8.0);

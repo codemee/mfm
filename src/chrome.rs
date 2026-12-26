@@ -1,9 +1,12 @@
 //! 兼任視窗標題列的主工具列：尺寸、按鈕與圖示都和 FEditor 一致。
 //!
 //! - Windows：拿掉系統標題列後自繪（原生行為見 `platform/windows/frame.rs`）。
-//! - Linux：同樣自繪；視窗邊緣的縮放由 [`resize_edges`] 處理。
+//! - Linux：同樣自繪，外觀與 GTK 程式一致：圓角、陰影，按鈕的圖示與位置依系統設定；
+//!   視窗邊緣的縮放由 [`resize_edges`] 處理。
 //! - macOS：系統標題列透明，工具列畫在它底下，左邊讓出紅黃綠按鈕
 //!   （見 `platform/macos/title_bar.rs`）。
+
+use std::sync::OnceLock;
 
 use eframe::egui::{
     self, Color32, CornerRadius, Pos2, Rect, Response, Sense, Shape, Stroke, StrokeKind, Ui,
@@ -15,6 +18,10 @@ use crate::platform;
 
 /// 自繪視窗按鈕。
 pub const CUSTOM: bool = cfg!(any(windows, target_os = "linux"));
+/// 自繪視窗的圓角與陰影。
+pub const ROUNDED: bool = cfg!(target_os = "linux");
+/// 圓角的半徑，與 GTK 程式相同。
+pub const WINDOW_RADIUS: f32 = 12.0;
 /// 內容延伸到透明的系統標題列底下。
 pub const TRANSPARENT: bool = cfg!(target_os = "macos");
 /// 工具列兼任標題列。
@@ -26,7 +33,11 @@ pub const BUTTON_GAP: f32 = 4.0;
 const ICON_SIZE: f32 = 18.0;
 const APP_ICON_SIZE: f32 = 24.0;
 const APP_ICON_MARGIN: f32 = 9.0;
-const CAPTION_WIDTH: f32 = 40.0;
+const CAPTION_WIDTH: f32 = if ROUNDED { 37.0 } else { 40.0 };
+/// 圓形按鈕的半徑、圖示邊長，以及離視窗邊緣多遠（不含按鈕自己的留白）。
+const CAPTION_RADIUS: f32 = 12.0;
+const CAPTION_ICON_SIZE: f32 = 16.0;
+const CAPTION_MARGIN: f32 = 6.0;
 /// 關閉鈕滑鼠移上去的底色（Windows 慣用的紅色）。
 const CLOSE_HOVER: Color32 = Color32::from_rgb(232, 17, 35);
 
@@ -267,6 +278,34 @@ fn is_maximized(ctx: &egui::Context) -> bool {
     ctx.input(|i| i.viewport().maximized.unwrap_or(false))
 }
 
+/// 最大化或全螢幕，四周沒有空間。
+fn fills_screen(ctx: &egui::Context) -> bool {
+    ctx.input(|i| {
+        let viewport = i.viewport();
+        viewport.maximized == Some(true) || viewport.fullscreen == Some(true)
+    })
+}
+
+/// 視窗的圓角；佔滿螢幕時是方角。
+pub fn window_corners(ctx: &egui::Context) -> CornerRadius {
+    if ROUNDED && !fills_screen(ctx) {
+        CornerRadius::same(WINDOW_RADIUS as u8)
+    } else {
+        CornerRadius::ZERO
+    }
+}
+
+/// 整個視窗的底色與陰影。要在其他元件**之前**呼叫。
+pub fn window_background(ui: &Ui) {
+    let ctx = ui.ctx();
+    platform::window_shadow(ctx, !fills_screen(ctx));
+    ui.painter().rect_filled(
+        ctx.content_rect(),
+        window_corners(ctx),
+        ui.visuals().panel_fill,
+    );
+}
+
 /// 整條工具列可以拖曳視窗、雙按切換最大化（macOS 依系統設定）。要在工具列的其他元件**之前**呼叫。
 pub fn drag_area(ui: &mut Ui, rect: Rect) {
     let response = ui.interact(
@@ -289,11 +328,7 @@ pub fn resize_edges(ctx: &egui::Context) {
     use egui::{CursorIcon, ResizeDirection as Dir};
     const EDGE: f32 = 5.0;
     const CORNER: f32 = 2.0 * EDGE;
-    let full = ctx.input(|i| {
-        let viewport = i.viewport();
-        viewport.maximized == Some(true) || viewport.fullscreen == Some(true)
-    });
-    if !cfg!(target_os = "linux") || full {
+    if !cfg!(target_os = "linux") || fills_screen(ctx) {
         return;
     }
     let rect = ctx.content_rect();
@@ -353,7 +388,7 @@ pub fn resize_edges(ctx: &egui::Context) {
             let color = ui.visuals().widgets.noninteractive.bg_stroke.color;
             let border = Stroke::new(1.0, color);
             ui.painter()
-                .rect_stroke(rect, CornerRadius::ZERO, border, StrokeKind::Inside);
+                .rect_stroke(rect, window_corners(ctx), border, StrokeKind::Inside);
             for (i, (zone, direction, cursor)) in zones.into_iter().enumerate() {
                 let id = ui.make_persistent_id(("window-resize", i));
                 let response = ui.interact(zone, id, Sense::drag());
@@ -367,7 +402,7 @@ pub fn resize_edges(ctx: &egui::Context) {
         });
 }
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 enum Caption {
     Minimize,
     Maximize,
@@ -375,27 +410,78 @@ enum Caption {
     Close,
 }
 
-/// 最小化、最大化（還原）、關閉。放在由右往左排的版面裡，所以先畫關閉鈕。
-pub fn caption_buttons(ui: &mut Ui) {
+#[derive(Clone, Copy, PartialEq)]
+pub enum Side {
+    Left,
+    Right,
+}
+
+/// 左右兩邊各有哪些按鈕，由左至右。格式是 GNOME 的 `close:minimize,maximize`，
+/// 不認得的名稱略過。
+fn parse_layout(layout: &str) -> [Vec<Caption>; 2] {
+    let (left, right) = layout.split_once(':').unwrap_or((layout, ""));
+    [left, right].map(|side| {
+        side.split(',')
+            .filter_map(|name| match name.trim() {
+                "minimize" => Some(Caption::Minimize),
+                "maximize" => Some(Caption::Maximize),
+                "close" => Some(Caption::Close),
+                _ => None,
+            })
+            .collect()
+    })
+}
+
+fn caption_layout(side: Side) -> &'static [Caption] {
+    static LAYOUT: OnceLock<[Vec<Caption>; 2]> = OnceLock::new();
+    let layout = LAYOUT.get_or_init(|| {
+        let system = platform::button_layout();
+        parse_layout(system.as_deref().unwrap_or(":minimize,maximize,close"))
+    });
+    &layout[side as usize]
+}
+
+/// 視窗按鈕，以及和工具列其他按鈕之間的分隔線。右邊的要放在由右往左排的版面裡。
+pub fn caption_buttons(ui: &mut Ui, side: Side) {
+    let buttons = caption_layout(side);
+    if buttons.is_empty() {
+        return;
+    }
     ui.scope(|ui| {
         ui.spacing_mut().item_spacing.x = 0.0;
-        let maximized = is_maximized(ui.ctx());
-        if caption_button(ui, Caption::Close, t("關閉視窗")) {
-            ui.ctx().send_viewport_cmd(ViewportCommand::Close);
+        if ROUNDED {
+            ui.add_space(CAPTION_MARGIN);
         }
-        let (kind, tip) = if maximized {
-            (Caption::Restore, t("還原視窗"))
-        } else {
-            (Caption::Maximize, t("最大化視窗"))
-        };
-        if caption_button(ui, kind, tip) {
-            ui.ctx()
-                .send_viewport_cmd(ViewportCommand::Maximized(!maximized));
-        }
-        if caption_button(ui, Caption::Minimize, t("最小化視窗")) {
-            ui.ctx().send_viewport_cmd(ViewportCommand::Minimized(true));
+        for i in 0..buttons.len() {
+            let index = match side {
+                Side::Left => i,
+                Side::Right => buttons.len() - 1 - i,
+            };
+            window_button(ui, buttons[index]);
         }
     });
+    separator(ui);
+}
+
+fn window_button(ui: &mut Ui, button: Caption) {
+    let maximized = is_maximized(ui.ctx());
+    let (kind, tip, command) = match button {
+        Caption::Close => (button, t("關閉視窗"), ViewportCommand::Close),
+        Caption::Minimize => (button, t("最小化視窗"), ViewportCommand::Minimized(true)),
+        Caption::Maximize | Caption::Restore if maximized => (
+            Caption::Restore,
+            t("還原視窗"),
+            ViewportCommand::Maximized(false),
+        ),
+        Caption::Maximize | Caption::Restore => (
+            Caption::Maximize,
+            t("最大化視窗"),
+            ViewportCommand::Maximized(true),
+        ),
+    };
+    if caption_button(ui, kind, tip) {
+        ui.ctx().send_viewport_cmd(command);
+    }
 }
 
 fn caption_button(ui: &mut Ui, kind: Caption, tip: &str) -> bool {
@@ -407,6 +493,10 @@ fn caption_button(ui: &mut Ui, kind: Caption, tip: &str) -> bool {
         platform::set_max_button(rect, ui.ctx().pixels_per_point());
         platform::max_button_hovered()
     };
+    if ROUNDED {
+        round_caption(ui, kind, rect.center(), &response);
+        return response.on_hover_text(tip).clicked();
+    }
     let hot = response.hovered() || response.is_pointer_button_down_on() || native_hover;
     let close_hot = kind == Caption::Close && hot;
     if hot {
@@ -424,6 +514,50 @@ fn caption_button(ui: &mut Ui, kind: Caption, tip: &str) -> bool {
     };
     caption_glyph(ui, kind, rect.center(), Stroke::new(1.0, color));
     response.on_hover_text(tip).clicked()
+}
+
+/// GTK 程式樣式的圓形按鈕。
+fn round_caption(ui: &Ui, kind: Caption, center: Pos2, response: &Response) {
+    let color = ui.visuals().widgets.inactive.fg_stroke.color;
+    let strength = if response.is_pointer_button_down_on() {
+        0.3
+    } else if response.hovered() {
+        0.18
+    } else {
+        0.1
+    };
+    let painter = ui.painter();
+    painter.circle_filled(center, CAPTION_RADIUS, color.gamma_multiply(strength));
+    let Some(icon) = theme_caption_icon(ui.ctx(), kind) else {
+        return caption_glyph(ui, kind, center, Stroke::new(1.0, color));
+    };
+    let ppp = ui.ctx().pixels_per_point();
+    let snap = |v: f32| ((v - CAPTION_ICON_SIZE / 2.0) * ppp).round() / ppp;
+    let min = Pos2::new(snap(center.x), snap(center.y));
+    let uv = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
+    let rect = Rect::from_min_size(min, icon.resolution_vec2() / ppp);
+    painter.image(icon.id(), rect, uv, color);
+}
+
+/// 系統主題的圖示，依實際像素數繪製；沒有時回傳 `None`。
+fn theme_caption_icon(ctx: &egui::Context, kind: Caption) -> Option<egui::TextureHandle> {
+    let name = match kind {
+        Caption::Minimize => "window-minimize",
+        Caption::Maximize => "window-maximize",
+        Caption::Restore => "window-restore",
+        Caption::Close => "window-close",
+    };
+    let size = (CAPTION_ICON_SIZE * ctx.pixels_per_point()).round() as usize;
+    let id = egui::Id::unique((name, size));
+    if let Some(cached) = ctx.data(|d| d.get_temp::<Option<egui::TextureHandle>>(id)) {
+        return cached;
+    }
+    let texture = platform::caption_icon(name, size).map(|(width, height, pixels)| {
+        let image = egui::ColorImage::from_rgba_unmultiplied([width, height], &pixels);
+        ctx.load_texture(name, image, egui::TextureOptions::LINEAR)
+    });
+    ctx.data_mut(|d| d.insert_temp(id, texture.clone()));
+    texture
 }
 
 fn caption_glyph(ui: &Ui, kind: Caption, c: Pos2, stroke: Stroke) {
@@ -455,5 +589,22 @@ fn caption_glyph(ui: &Ui, kind: Caption, c: Pos2, stroke: Stroke) {
             painter.line_segment([p(-5.0, -5.0), p(5.0, 5.0)], stroke);
             painter.line_segment([p(-5.0, 5.0), p(5.0, -5.0)], stroke);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn button_layout_follows_the_system() {
+        use Caption::{Close, Maximize, Minimize};
+        let none: Vec<Caption> = Vec::new();
+        let layout = parse_layout(":minimize,maximize,close");
+        assert_eq!(layout, [none.clone(), vec![Minimize, Maximize, Close]]);
+        let layout = parse_layout("close,minimize:appmenu");
+        assert_eq!(layout, [vec![Close, Minimize], none.clone()]);
+        assert_eq!(parse_layout("appmenu:close"), [none.clone(), vec![Close]]);
+        assert_eq!(parse_layout(""), [none.clone(), none]);
     }
 }
