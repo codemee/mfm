@@ -138,7 +138,7 @@ A few features use other programs on the system. Without them, only that feature
 
 ## Opening folders with mfm by default
 
-On Windows and Linux, mfm can take over opening folders: click `⋯` at the top right and tick "Open folders with mfm". Untick it to go back. No administrator rights are needed.
+On Windows and Linux, mfm can take over opening folders: click `⋯` at the top right and tick "Open folders with mfm". Untick it to go back. No administrator rights are needed. On macOS, mfm can take over only "Show in Finder"; see [below](#show-in-finder-on-macos).
 
 | System | Opens in mfm | Stays the same |
 |---|---|---|
@@ -151,6 +151,15 @@ On Windows and Linux, mfm can take over opening folders: click `⋯` at the top 
 - After moving mfm, run it once so that it can update its location.
 - Untick the option before deleting mfm. If you already deleted it on Windows, download mfm again, run it and untick the option.
 - If another file manager has already taken over on Windows, mfm does not overwrite its settings. Turn it off in that program first.
+
+### "Show in Finder" on macOS
+
+Click `⋯` at the top right and tick "Use mfm for "Show in Finder"". From then on, "Show in Finder" in other programs ("Reveal in Finder" in some) opens the file's folder in mfm and selects the file. Untick it to go back to the program used before.
+
+- macOS does not let another program take over opening folders, so folders double-clicked on the desktop or opened directly by other programs still use Finder.
+- To open a folder in mfm, right-click it in Finder and choose Open With → mfm, or drag it onto mfm in the Dock.
+- Move `mfm.app` to the Applications folder first. The option is not offered when you run the bare `mfm` executable.
+- If you delete mfm, macOS goes back to Finder by itself.
 
 ## Toolbar
 
@@ -351,7 +360,7 @@ Items that normally have only an icon, such as folders, archives and programs, s
 |---|---|
 | Language | Follow system, 中文, English |
 | Appearance | Follow system, light, dark. With Follow system, mfm changes as soon as the system switches between light and dark |
-| Desktop (Windows, Linux) | [Open folders with mfm](#opening-folders-with-mfm-by-default); on Linux also add mfm and its icon to the application menu |
+| Desktop | [Open folders with mfm](#opening-folders-with-mfm-by-default), or on macOS use mfm for "Show in Finder"; on Linux also add mfm and its icon to the application menu |
 | Light / dark scheme | Built-in and custom schemes (dark defaults to EVA) |
 | Use FEditor's schemes | With [FEditor](https://github.com/codemee/feditor) installed, use the schemes chosen there |
 

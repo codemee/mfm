@@ -158,6 +158,7 @@ The rows for the menu, file operations and dragging describe Windows. On macOS:
 | `clipboard.rs`, `dragdrop.rs` | Clipboard, drag and drop |
 | `context_menu.rs`, `responder.rs` | Context menu, and the responder-chain object that Services and Quick Look need |
 | `hook.rs` | Event hook for the main window |
+| `folder_handler.rs`, `open_event.rs` | Using mfm for "Show in Finder", and receiving folders and files from the system |
 | `title_bar.rs` | Toolbar that doubles as the title bar |
 | `icons.rs`, `thumbnail.rs`, `places.rs`, `text.rs` | Icons, thumbnails, drives and sidebar, legacy text encodings |
 
@@ -166,6 +167,8 @@ The rows for the menu, file operations and dragging describe Windows. On macOS:
 - **Keyboard**: egui may emit no event for `⌘V` when the clipboard holds only files, so an `NSEvent` local monitor catches it. It also turns `Control`-click into a right-click.
 - **Services**: `NSWindow` does not pass service queries on to its next responder, so `Responder` sits between winit's view and the window.
 - **Get Info**: calls Finder's own `Finder/Show Info` service, which needs no automation permission.
+- **"Show in Finder"** (`folder_handler.rs`): sets `NSFileViewer` in the global preferences to mfm's identifier, which takes effect at once. The previous value is kept in mfm's own preferences and restored when the option is turned off. The system refuses to change the default program for `public.folder` (`LSSetDefaultRoleHandlerForContentType` returns -50). While the option is on, mfm's own "Show in Finder" uses the `Finder/Reveal` service, or it would come back to mfm.
+- **Receiving folders and files** (`open_event.rs`): they arrive as an "open documents" Apple event, which winit does not handle, so mfm installs its own handler on `NSApplicationWillFinishLaunchingNotification`. `CFBundleDocumentTypes` in `Info.plist` makes Finder list mfm under Open With. With several mfm windows open, the system decides which one receives the event.
 - **Drag and drop**: a transparent view on top receives drops; its `hitTest:` returns nil so mouse events pass through. A drag swallows the mouse-up event, so one is sent to egui afterwards. As a source mfm never deletes files; the receiver performs the move.
 - **Title bar**: the same approach as [FEditor](https://github.com/codemee/feditor/blob/main/docs/macos-titlebar.en.md). The system title bar is transparent and carries an empty `NSToolbar` (`unifiedCompact`), so the system centers the red, yellow and green buttons 20 points below the top edge; the toolbar's vertical margins are derived from that, with 78 points left free. In full screen the gap closes and the `NSToolbar` is removed, or it would slide out over our toolbar. Double-clicking reads `AppleActionOnDoubleClick`; "Fill" has no public API and is treated as zoom.
 - **Thumbnails**: `QLThumbnailGenerator` is asked for content thumbnails only; on failure the file icon is used and the error code goes to stderr.
