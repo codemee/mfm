@@ -13,9 +13,9 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Ole::OleInitialize;
 use windows::Win32::UI::Shell::Common::ITEMIDLIST;
 use windows::Win32::UI::Shell::{
-    BHID_SFUIObject, CMF_CANRENAME, CMF_EXPLORE, CMF_EXTENDEDVERBS, CMF_NORMAL,
-    CMINVOKECOMMANDINFO, CMINVOKECOMMANDINFOEX, GCS_VERBW, IContextMenu, IContextMenu2,
-    IContextMenu3, IShellFolder, SHBindToObject, SHBindToParent, SHCreateShellItemArrayFromIDLists,
+    CMF_CANRENAME, CMF_EXPLORE, CMF_EXTENDEDVERBS, CMF_NORMAL, CMINVOKECOMMANDINFO,
+    CMINVOKECOMMANDINFOEX, GCS_VERBW, IContextMenu, IContextMenu2, IContextMenu3, IShellFolder,
+    SHBindToObject, SHBindToParent, SHGetDesktopFolder,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DispatchMessageW, GetCursorPos,
@@ -212,8 +212,8 @@ unsafe fn context_menu_for(window: HWND, target: &MenuTarget) -> Result<(IContex
                 if paths.iter().any(|p| p.parent() != Some(folder.as_path())) {
                     let ids: Vec<*const ITEMIDLIST> =
                         pidls.iter().map(|p| p.0.cast_const()).collect();
-                    let items = SHCreateShellItemArrayFromIDLists(&ids)?;
-                    let menu = items.BindToHandler(None::<&IBindCtx>, &BHID_SFUIObject)?;
+                    // 桌面是命名空間的最上層，可以接受絕對路徑的項目
+                    let menu = SHGetDesktopFolder()?.GetUIObjectOf(window, &ids, None)?;
                     return Ok((menu, folder));
                 }
                 let mut parent: Option<IShellFolder> = None;

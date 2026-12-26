@@ -102,7 +102,7 @@ Nothing changes the layout or does slow work while drawing: interactions are col
 - Folders are visited level by level. Symbolic links and junctions are not entered, which avoids loops.
 - A search starts 0.25 s after typing stops. Size and date are read only for items whose names match.
 - After a file operation in mfm the same search runs again: items that no longer exist go first, and the rest is replaced only when the search has finished, so the scroll position stays put.
-- Results can come from different folders. When a folder and items inside it are both selected, only the outer folder is processed. On Windows the menu is then built with `SHCreateShellItemArrayFromIDLists`, because `IShellFolder::GetUIObjectOf` only accepts items from one folder.
+- Results can come from different folders. When a folder and items inside it are both selected, only the outer folder is processed. On Windows the menu then comes from the desktop folder, given absolute PIDLs, because an ordinary folder's `IShellFolder::GetUIObjectOf` only accepts its own items.
 
 ## Threads
 

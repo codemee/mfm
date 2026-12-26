@@ -103,7 +103,7 @@ build.rs            Windows 內嵌圖示，macOS 內嵌 Info.plist
 - 由淺到深逐層尋找，不進入符號連結與目錄連接點，避免繞圈子。
 - 停止打字 0.25 秒後才開始。只對名稱符合的項目讀取大小與日期。
 - mfm 的檔案操作結束後以同樣的條件重找：先移除已經不存在的項目，找完才整批換掉，捲動位置不會跑掉。
-- 結果可能來自不同的資料夾：同時選到資料夾和裡面的項目時只處理外層；Windows 的功能表改由 `SHCreateShellItemArrayFromIDLists` 建立，因為 `IShellFolder::GetUIObjectOf` 只接受同一個資料夾的項目。
+- 結果可能來自不同的資料夾：同時選到資料夾和裡面的項目時只處理外層；Windows 的功能表改向桌面資料夾要求並傳入絕對 PIDL，因為一般資料夾的 `IShellFolder::GetUIObjectOf` 只接受自己裡面的項目。
 
 ## 執行緒
 
