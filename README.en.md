@@ -165,6 +165,15 @@ On Linux the window matches other GNOME programs: rounded corners, a shadow and 
 - The active pane has an outline; keyboard shortcuts act on it.
 - Layout, tabs and window size are saved and restored.
 
+### Several windows
+
+Run mfm again to open another window. On macOS, run `open -n -a mfm` in a terminal.
+
+- Each window remembers its own tabs, panes, size, sidebar and preview pane.
+- Favorites and the settings under `⋯` are shared: a change in one window shows up in the others right away.
+- After you close every window, the ones you closed together come back together the next time you start mfm.
+- If you close one window and keep others open for more than a minute, that window is not restored. Running mfm within that minute brings it back.
+
 ### Grouping tabs by color
 
 Give tabs in different panes the same color, then show just that group.

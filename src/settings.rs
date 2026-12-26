@@ -75,6 +75,36 @@ impl Choice {
 }
 
 impl Prefs {
+    /// 以系統狀態為準、不寫進設定檔的欄位改用 `from` 的。
+    pub fn with_system_state(self, from: &Self) -> Self {
+        Self {
+            app_menu: from.app_menu,
+            ..self
+        }
+    }
+
+    /// 把 `base` 到 `mine` 改過的項目套用到 `self`。
+    pub fn merge(&mut self, base: &Self, mine: &Self) {
+        fn pick<T: PartialEq + Clone>(disk: &mut T, base: &T, mine: &T) {
+            if mine != base {
+                disk.clone_from(mine);
+            }
+        }
+        pick(&mut self.language, &base.language, &mine.language);
+        pick(&mut self.appearance, &base.appearance, &mine.appearance);
+        pick(
+            &mut self.light_scheme,
+            &base.light_scheme,
+            &mine.light_scheme,
+        );
+        pick(&mut self.dark_scheme, &base.dark_scheme, &mine.dark_scheme);
+        pick(
+            &mut self.share_feditor,
+            &base.share_feditor,
+            &mine.share_feditor,
+        );
+    }
+
     pub fn colors(&self) -> Choice {
         match self.share_feditor.then(feditor::colors).flatten() {
             Some(c) => Choice {
