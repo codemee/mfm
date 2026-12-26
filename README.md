@@ -49,14 +49,16 @@ tar -xzf mfm-版本-linux-arm64.tar.gz
 ./mfm-版本-linux-arm64/mfm
 ```
 
-要加到應用程式選單，在解壓縮的資料夾裡執行：
+要讓應用程式選單與 Dock 顯示 mfm 的圖示：
 
-```bash
-install -Dm755 mfm ~/.local/bin/mfm
-install -Dm644 mfm.png ~/.local/share/icons/hicolor/256x256/apps/mfm.png
-install -Dm644 mfm.desktop ~/.local/share/applications/mfm.desktop
-sed -i "s|^Exec=mfm|Exec=$HOME/.local/bin/mfm|" ~/.local/share/applications/mfm.desktop
-```
+1. 把 `mfm` 放到固定的位置，例如 `~/.local/bin`。
+2. 開啟 mfm，按右上角的 `⋯`，勾選「加入應用程式選單」。
+3. 重新開啟 mfm，Dock 就會換成 mfm 的圖示。
+
+![加入應用程式選單](docs/images/app-menu.png)
+
+- 之後搬動 `mfm`，下次啟動會自動更新。
+- 取消勾選就會移除。
 
 要核對下載的檔案，把下列指令的結果與同一頁的 `SHA256SUMS.txt` 比對：
 
@@ -300,6 +302,7 @@ sha256sum mfm-版本-linux-arm64.tar.gz       # Linux
 |---|---|
 | 介面語言 | 跟隨系統、中文、English |
 | 外觀 | 跟隨系統、淺色、深色 |
+| 桌面整合（Linux） | 加入應用程式選單，並顯示 mfm 的圖示 |
 | 淺色／深色配色 | 內建配色與自訂配色（深色預設為 EVA） |
 | 沿用 FEditor 的配色 | 有安裝 [FEditor](https://github.com/codemee/feditor) 時，使用它選的配色 |
 

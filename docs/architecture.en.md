@@ -23,7 +23,7 @@ src/
 ├─ main.rs          startup
 ├─ app.rs           layout, shortcuts, actions, background events
 ├─ chrome.rs        main toolbar that doubles as the title bar
-├─ settings.rs      the "⋯" panel: language, appearance, colors, version
+├─ settings.rs      the "⋯" panel: language, appearance, desktop entry, colors, version
 ├─ i18n.rs          interface language and English table
 ├─ feditor/         FEditor-related parts: reading its settings, folder precedence
 ├─ tab.rs           one tab: path, history, sorting, filter, selection
@@ -208,6 +208,16 @@ Some features rely on external programs; if one is not installed, only that feat
 - **Sidebar**: disks come from `/proc/self/mounts`. Only the root, `/media`, `/mnt` and other user disks are listed, plus network disks connected in GNOME Files (`$XDG_RUNTIME_DIR/gvfs`); disks that are not mounted are left out. Quick access is the home folder, the XDG user folders and the GNOME Files bookmarks.
 - **Diagram fonts**: DejaVu Sans Mono and Noto Sans CJK first, otherwise `fc-match` is asked.
 - **Title bar**: the system title bar is removed and drawn by mfm, as on Windows and in FEditor. A 5-point zone around the window starts a resize through the window manager (`chrome::resize_edges`).
+- **Application menu** (`desktop_entry.rs`): a Linux program cannot contain its own icon, so the menu and dock icons come from these files, as in FEditor.
+
+  | Location (under `~/.local/share`) | Contents |
+  |---|---|
+  | `applications/mfm.desktop` | Based on `assets/mfm.desktop`, with `Exec` set to the program's location and an `X-Mfm-Managed=true` marker |
+  | `icons/hicolor/256x256/apps/mfm.png` | `assets/icon.png` |
+
+  - The files themselves tell whether mfm is in the menu; nothing is stored in the settings. Each start updates them to the program's current location.
+  - Only marked files, and files installed by hand following the instructions for 0.2.1 and earlier, are updated or removed. A file of the same name written by the user is left alone.
+  - `gio` also sets the program's icon in the file manager.
 - **Thumbnails and previews**:
 
   | Type | Produced by |

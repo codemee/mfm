@@ -23,7 +23,7 @@ src/
 ├─ main.rs          啟動
 ├─ app.rs           版面、快捷鍵、動作與背景事件
 ├─ chrome.rs        兼任標題列的主工具列
-├─ settings.rs      「⋯」設定面板：語言、外觀、配色、版本
+├─ settings.rs      「⋯」設定面板：語言、外觀、桌面整合、配色、版本
 ├─ i18n.rs          介面語言與英文對照表
 ├─ feditor/         與 FEditor 有關的部分：讀它的設定、資料夾優先順序
 ├─ tab.rs           單一頁籤：路徑、歷史、排序、篩選、選取
@@ -209,6 +209,16 @@ build.rs            Windows 內嵌圖示，macOS 內嵌 Info.plist
 - **側邊欄**：磁碟來自 `/proc/self/mounts`，只列根目錄、`/media`、`/mnt` 等使用者的磁碟，以及在「檔案」裡連線的網路磁碟（`$XDG_RUNTIME_DIR/gvfs`）；還沒掛載的不列出。快速存取是家目錄、XDG 使用者資料夾，以及「檔案」的書籤。
 - **圖表字型**：先找 DejaVu Sans Mono 與 Noto Sans CJK，沒有時用 `fc-match` 詢問系統。
 - **標題列**：和 Windows 一樣拿掉系統標題列自繪，做法與 FEditor 相同。視窗四周 5 點寬的區域負責縮放，按下去交給視窗管理員（`chrome::resize_edges`）。
+- **應用程式選單**（`desktop_entry.rs`）：執行檔不能內嵌圖示，選單與 Dock 的圖示由下列檔案提供，做法與 FEditor 相同。
+
+  | 位置（`~/.local/share` 底下） | 內容 |
+  |---|---|
+  | `applications/mfm.desktop` | 以 `assets/mfm.desktop` 為範本，`Exec` 換成執行檔的位置，加上 `X-Mfm-Managed=true` 標記 |
+  | `icons/hicolor/256x256/apps/mfm.png` | `assets/icon.png` |
+
+  - 是否已加入以檔案為準，不記在設定檔裡；每次啟動時更新成目前執行檔的位置。
+  - 只更新或移除有標記的檔案，以及依 0.2.1 以前的說明手動安裝的檔案；使用者自己寫的同名檔案不動。
+  - 另外用 `gio` 設定檔案管理員裡執行檔的圖示。
 - **縮圖與預覽**：
 
   | 類型 | 產生方式 |

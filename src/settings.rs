@@ -46,6 +46,9 @@ pub struct Prefs {
     pub dark_scheme: String,
     /// 改用 FEditor 設定檔裡選的配色。
     pub share_feditor: bool,
+    /// 是否在應用程式選單裡，以系統上的檔案為準；`None` 表示這個系統不需要。
+    #[serde(skip)]
+    pub app_menu: Option<bool>,
 }
 
 /// 目前生效的配色清單與選擇。
@@ -212,6 +215,13 @@ fn panel(ui: &mut Ui, prefs: &mut Prefs, problems: &[String]) {
             }
             ui.label(current.label());
         });
+        if let Some(on) = &mut prefs.app_menu {
+            form_row(ui, t("桌面整合"), |ui| {
+                ui.checkbox(on, t("加入應用程式選單")).on_hover_text(t(
+                    "在應用程式選單與 Dock 顯示 mfm 的圖示；搬動執行檔後，下次啟動會自動更新",
+                ));
+            });
+        }
     });
     ui.separator();
     group_title(ui, t("配色"));
@@ -334,8 +344,27 @@ mod tests {
         (prefs, open)
     }
 
+    #[test]
+    fn app_menu_is_offered_only_where_needed() {
+        let label = t("加入應用程式選單");
+        for app_menu in [None, Some(false), Some(true)] {
+            let prefs = Prefs {
+                app_menu,
+                ..Default::default()
+            };
+            let (panel, texts) = painted_with(prefs, &[]);
+            let found = texts.iter().find(|(t, _)| t == label);
+            assert_eq!(found.is_some(), app_menu.is_some());
+            assert!(found.is_none_or(|(_, rect)| panel.contains_rect(*rect)));
+        }
+    }
+
     /// 畫出面板，回傳它的範圍與完整看得到的文字（含位置）。
     fn painted(problems: &[String]) -> (Rect, Vec<(String, Rect)>) {
+        painted_with(Prefs::default(), problems)
+    }
+
+    fn painted_with(mut prefs: Prefs, problems: &[String]) -> (Rect, Vec<(String, Rect)>) {
         let ctx = egui::Context::default();
         Prefs::default().apply(&ctx);
         let anchor = Rect::from_min_size(pos2(600.0, 4.0), vec2(34.0, 34.0));
@@ -346,7 +375,7 @@ mod tests {
                 ..Default::default()
             };
             let mut output = ctx.run_ui(input, |ui| {
-                show(ui.ctx(), anchor, &mut Prefs::default(), problems);
+                show(ui.ctx(), anchor, &mut prefs, problems);
             });
             output.textures_delta.clear();
             texts = output

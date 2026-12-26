@@ -56,6 +56,18 @@ pub fn dialog_open() -> bool {
 #[cfg(not(target_os = "linux"))]
 pub fn shutdown() {}
 
+/// 是否已加入應用程式選單；`None` 表示這個系統不需要。
+#[cfg(not(target_os = "linux"))]
+pub fn in_app_menu() -> Option<bool> {
+    None
+}
+
+/// 加入應用程式選單或移除；只有 Linux 需要。
+#[cfg(not(target_os = "linux"))]
+pub fn set_app_menu(_on: bool) -> Result<(), String> {
+    Ok(())
+}
+
 /// 預覽窗格裡文件（PDF、Office 等）的邊長。Linux 的圖都是內容，用看得清楚字的大小。
 pub const DOCUMENT_PREVIEW: usize = if cfg!(target_os = "linux") { 1024 } else { 320 };
 

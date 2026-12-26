@@ -4,6 +4,7 @@ mod archive;
 mod clipboard;
 mod context_menu;
 pub(super) mod copy;
+mod desktop_entry;
 pub(super) mod dialogs;
 mod dragdrop;
 mod icons;
@@ -26,6 +27,7 @@ pub use clipboard::{
     take_paste_request,
 };
 pub use context_menu::ContextMenu;
+pub use desktop_entry::{in_app_menu, set_app_menu};
 pub use dragdrop::start_drag;
 pub use icons::{file_icon, shell_info};
 pub use launch::open;
