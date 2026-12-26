@@ -8,6 +8,7 @@ pub(super) mod copy;
 mod desktop_entry;
 pub(super) mod dialogs;
 mod dragdrop;
+mod handoff;
 mod icons;
 mod launch;
 mod places;
@@ -29,8 +30,11 @@ pub use clipboard::{
     take_paste_request,
 };
 pub use context_menu::ContextMenu;
-pub use desktop_entry::{in_app_menu, set_app_menu};
+pub use desktop_entry::{
+    in_app_menu, opens_folders, set_app_menu, set_opens_folders, update_folder_handler,
+};
 pub use dragdrop::start_drag;
+pub use handoff::{hand_off, take_folders, take_token};
 pub use icons::{button_layout, caption_icon, file_icon, shell_info};
 pub use launch::open;
 pub use places::{drives, quick_access};
@@ -77,10 +81,13 @@ pub fn init(frame: &eframe::CreationContext<'_>, ctx: &eframe::egui::Context) {
     appearance::start(ctx);
     dialogs::init(ctx);
     clipboard::init(frame, ctx);
+    // 前面都準備好了才能接手
+    handoff::init(ctx);
 }
 
 /// 程式結束、視窗關閉之前呼叫。
 pub fn shutdown() {
+    handoff::stop();
     shadow::stop();
     clipboard::stop();
 }

@@ -171,6 +171,23 @@ const ENGLISH: &[(&str, &str)] = &[
         "執行檔的路徑不能用在應用程式選單：{path}",
         "The program's path cannot be used in the application menu: {path}",
     ),
+    ("用 mfm 開啟資料夾", "Open folders with mfm"),
+    (
+        "從桌面、其他程式或 Win+E 開啟資料夾時改用 mfm；取消勾選就還原",
+        "Folders opened from the desktop, other programs or Win+E open in mfm. Clear the box to undo this.",
+    ),
+    (
+        "從其他程式開啟資料夾時改用 mfm；取消勾選就還原",
+        "Folders opened from other programs open in mfm. Clear the box to undo this.",
+    ),
+    (
+        "資料夾已設定由其他程式開啟，請先在那個程式裡取消：{key}",
+        "Another program is set to open folders. Turn that off in the program first: {key}",
+    ),
+    (
+        "無法變更開啟資料夾的程式：{error}",
+        "Cannot change the program that opens folders: {error}",
+    ),
     ("配色資料夾", "Themes folder"),
     ("語法資料夾", "Syntax folder"),
     // 自訂配色檔與語法檔的錯誤

@@ -3,12 +3,15 @@ mod context_menu;
 mod dragdrop;
 mod dragimage;
 mod fileops;
+mod folder_handler;
 mod frame;
+mod handoff;
 mod hook;
 mod icons;
 mod pidl;
 mod quickaccess;
 mod thumbnail;
+mod win_e;
 mod winicon;
 
 use std::os::windows::ffi::OsStrExt;
@@ -32,7 +35,9 @@ pub use clipboard::{
 pub use context_menu::ContextMenu;
 pub use dragdrop::start_drag;
 pub use fileops::{delete, rename, transfer, undo};
+pub use folder_handler::{opens_folders, set_opens_folders, update_folder_handler};
 pub use frame::{max_button_hovered, set_max_button};
+pub use handoff::{hand_off, take_folders};
 pub use hook::take_paste_request;
 pub use icons::{drives, file_icon, shell_info};
 pub use quickaccess::quick_access;
@@ -51,6 +56,8 @@ pub fn init(frame: &impl HasWindowHandle, ctx: &egui::Context) {
         hook::install(main_window(), ctx.clone());
         dragdrop::register(main_window(), ctx.clone());
         frame::install(handle.hwnd.get(), ctx.clone());
+        // 前面都掛好了才能接手
+        handoff::install(main_window());
     }
 }
 

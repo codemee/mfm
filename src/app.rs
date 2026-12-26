@@ -492,20 +492,20 @@ impl App {
         } = store.current().clone();
         prefs.apply(&cc.egui_ctx);
         prefs.app_menu = platform::in_app_menu();
+        prefs.folder_default = platform::opens_folders();
         let mut problems = prefs.problems();
         // 執行檔可能搬了位置
         if prefs.app_menu == Some(true) {
             problems.extend(platform::set_app_menu(true).err());
         }
+        problems.extend(platform::update_folder_handler().err());
         platform::init(cc, &cc.egui_ctx);
         let mut dock = config
             .dock
             .filter(|d| d.iter_all_tabs().next().is_some())
             .unwrap_or_else(|| DockState::new(vec![Tab::new(home_dir())]));
         // 上次開啟的資料夾可能已經不存在或磁碟未接上，錯誤會顯示在頁籤內
-        if let Some(path) = folder
-            && path.is_dir()
-        {
+        if let Some(path) = folder {
             dock.push_to_focused_leaf(Tab::new(path));
         }
         // Markdown 預覽裡的圖片
@@ -1042,8 +1042,9 @@ impl App {
                         if more.clicked() {
                             self.settings_open = !self.settings_open;
                             if self.settings_open {
-                                // 其他視窗可能改了應用程式選單
+                                // 其他視窗可能改了桌面整合的設定
                                 self.prefs.app_menu = platform::in_app_menu();
+                                self.prefs.folder_default = platform::opens_folders();
                                 // 配色檔可能剛改過
                                 self.apply_prefs(ui.ctx());
                             }
@@ -1105,8 +1106,13 @@ impl App {
             let mut failed = None;
             if prefs.app_menu != self.prefs.app_menu {
                 failed = platform::set_app_menu(prefs.app_menu == Some(true)).err();
-                prefs.app_menu = platform::in_app_menu();
             }
+            if prefs.folder_default != self.prefs.folder_default {
+                failed = platform::set_opens_folders(prefs.folder_default == Some(true)).err();
+            }
+            // 兩項會互相影響，都以系統的狀態為準
+            prefs.app_menu = platform::in_app_menu();
+            prefs.folder_default = platform::opens_folders();
             self.prefs = prefs;
             self.apply_prefs(ctx);
             self.problems.extend(failed);
@@ -1242,6 +1248,11 @@ impl eframe::App for App {
         self.thumbs.begin_frame(&ctx);
         self.handle_events(&ctx);
         self.check_color_filter();
+        for folder in platform::take_folders(&ctx) {
+            if let Some(leaf) = self.focused_leaf() {
+                self.add_tab(leaf, folder, None);
+            }
+        }
         self.shortcuts(&ctx);
 
         // 剛載入版面時沒有焦點窗格，指定一個，作用中標示才看得到

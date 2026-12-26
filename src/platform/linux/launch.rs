@@ -232,7 +232,7 @@ fn split_words(text: &str) -> Vec<String> {
 }
 
 /// 一個 `mimeapps.list` 或 `mimeinfo.cache`：區段、類型、應用程式。
-type Associations = HashMap<String, HashMap<String, Vec<String>>>;
+pub(super) type Associations = HashMap<String, HashMap<String, Vec<String>>>;
 
 fn parse_associations(text: &str) -> Associations {
     let mut sections = Associations::new();
@@ -253,7 +253,7 @@ fn parse_associations(text: &str) -> Associations {
 }
 
 /// 優先順序由高到低的設定，最後是各應用程式自己宣告的類型。
-fn associations() -> Vec<Associations> {
+pub(super) fn associations() -> Vec<Associations> {
     let desktops = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
     let mut names: Vec<String> = desktops
         .split(':')
@@ -278,7 +278,7 @@ fn associations() -> Vec<Associations> {
 }
 
 /// 可以開啟這種類型的應用程式代號，以及使用者指定的預設；依優先順序排列。
-fn candidates(all: &[Associations], mimes: &[String]) -> (Vec<String>, Vec<String>) {
+pub(super) fn candidates(all: &[Associations], mimes: &[String]) -> (Vec<String>, Vec<String>) {
     let (mut defaults, mut apps) = (Vec::new(), Vec::new());
     for mime in mimes {
         let mut removed: Vec<&String> = Vec::new();

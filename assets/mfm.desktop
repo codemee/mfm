@@ -6,6 +6,7 @@ Comment[zh_TW]=多窗格檔案管理器
 Exec=mfm %f
 Icon=mfm
 Terminal=false
+StartupNotify=true
 Categories=System;FileTools;FileManager;
 MimeType=inode/directory;
 StartupWMClass=mfm

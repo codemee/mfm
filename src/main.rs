@@ -7,6 +7,7 @@ mod dnd;
 mod feditor;
 mod fs;
 mod i18n;
+mod launch;
 mod layout;
 mod platform;
 mod preview;
@@ -32,9 +33,20 @@ fn main() -> eframe::Result {
         // SAFETY: 在任何其他執行緒啟動之前、於 main 開頭設定。
         unsafe { std::env::set_var("WGPU_BACKEND", "dx12") };
     }
-    let (id, folder) = session::parse_args(std::env::args_os().skip(1));
+    #[cfg(target_os = "linux")]
+    platform::take_token();
+    let launch = launch::Launch::parse(std::env::args_os().skip(1));
+    if launch.reuses_window() {
+        if platform::hand_off(launch.folder.as_deref()) {
+            return Ok(());
+        }
+        // 目前資料夾可能就是要開啟的那一個，一直佔著會無法刪除或退出磁碟
+        if let Some(dirs) = directories::UserDirs::new() {
+            let _ = std::env::set_current_dir(dirs.home_dir());
+        }
+    }
     // 要還原的視窗已經由別的程序開啟
-    let Some(start) = session::start(config::dir(), id) else {
+    let Some(start) = session::start(config::dir(), launch.window) else {
         return Ok(());
     };
     // macOS 執行時設定的圖示會蓋掉套件裡的 .icns，兩者要用同一張，Dock 上的大小才會一致。
@@ -64,6 +76,6 @@ fn main() -> eframe::Result {
     eframe::run_native(
         "mfm",
         options,
-        Box::new(move |cc| Ok(Box::new(app::App::new(cc, start, folder)))),
+        Box::new(move |cc| Ok(Box::new(app::App::new(cc, start, launch.folder)))),
     )
 }

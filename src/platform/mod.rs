@@ -119,6 +119,36 @@ pub fn is_virtual_folder(path: &Path) -> bool {
     skipped.iter().any(|s| path == Path::new(s))
 }
 
+/// 系統是否用 mfm 開啟資料夾；`None` 表示這個系統不支援。
+#[cfg(target_os = "macos")]
+pub fn opens_folders() -> Option<bool> {
+    None
+}
+
+/// 改用 mfm 開啟資料夾，或還原。
+#[cfg(target_os = "macos")]
+pub fn set_opens_folders(_on: bool) -> Result<(), String> {
+    Ok(())
+}
+
+/// 啟動時呼叫：執行檔搬了位置時更新系統的設定。
+#[cfg(target_os = "macos")]
+pub fn update_folder_handler() -> Result<(), String> {
+    Ok(())
+}
+
+/// 把資料夾交給已開啟的視窗；回傳 `false` 表示要自己開視窗。
+#[cfg(target_os = "macos")]
+pub fn hand_off(_folder: Option<&Path>) -> bool {
+    false
+}
+
+/// 其他 mfm 交過來的資料夾；每一幀呼叫。
+#[cfg(target_os = "macos")]
+pub fn take_folders(_ctx: &eframe::egui::Context) -> Vec<PathBuf> {
+    Vec::new()
+}
+
 /// 預覽窗格裡文件（PDF、Office 等）的邊長。Linux 的圖都是內容，用看得清楚字的大小。
 pub const DOCUMENT_PREVIEW: usize = if cfg!(target_os = "linux") { 1024 } else { 320 };
 

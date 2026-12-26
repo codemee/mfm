@@ -21,6 +21,7 @@
 ```
 src/
 ├─ main.rs          startup
+├─ launch.rs        command line arguments
 ├─ app.rs           layout, shortcuts, actions, background events
 ├─ chrome.rs        main toolbar that doubles as the title bar
 ├─ settings.rs      the "⋯" panel: language, appearance, desktop entry, colors, version
@@ -133,6 +134,18 @@ The rows for the menu, file operations and dragging describe Windows. On macOS:
 - **Drag and drop**: winit's handling is disabled in favor of our own `IDropTarget`. Each frame the UI publishes which areas stand for which folders.
 - **Cloud files**: content is not read for files marked "recall on data access".
 - **Thumbnails**: by default the shell silently returns an icon when there is no thumbnail. The preview pane has to say why, so it asks with `SIIGBF_THUMBNAILONLY` first and fetches the icon only if that fails.
+- **Default folder program** (`folder_handler.rs`): writes only to `HKEY_CURRENT_USER\Software\Classes`; deleting the keys brings File Explorer back.
+
+  | Key | Purpose |
+  |---|---|
+  | `Directory\shell\open`, `Drive\shell\open` | Folders and drives. Also set as the default verb, so they apply whether or not a program asks for `open` by name |
+  | `CLSID\{52205fd8-5dfb-447d-801a-d0b52f2e83e1}\shell\opennewwindow` | `Win+E`; starts mfm with `--show`. The File Explorer icon on the taskbar is not affected |
+
+  - The `MfmManaged` marker in the key tells whether the option is on. A key without it belongs to another program and is left alone.
+  - The previous default verb is kept in `MfmPrevious` and put back when the option is turned off.
+  - At startup the location is updated only if the registered program no longer exists, so running another copy of mfm does not change the setting.
+- **`Win+E`** (`win_e.rs`): newer versions of Windows 11 (confirmed on build 26300) open File Explorer directly and ignore the key above. While mfm is open and the option is on, a low-level keyboard hook intercepts the shortcut. The hook has its own thread so that a busy interface does not slow down the keyboard system-wide. mfm then sends an unassigned key registered as a hotkey: only a program that receives a hotkey may bring a window to the front, and releasing Win does not open the Start menu. The raw keyboard input registered by winit would disable the hook while mfm is in front, so mfm removes that registration.
+- **Handing over to an open window** (`handoff.rs`): when started with a folder or `--show`, mfm looks for its main windows from top to bottom by a window property, sends the path with `WM_COPYDATA` and exits. A mutex is held during startup so that opening several folders at once does not open several windows. `--window`, used to restore windows, is never handed over.
 
 ## macOS notes
 
@@ -181,7 +194,8 @@ Some features rely on external programs; if one is not installed, only that feat
 | `icons.rs` | Desktop icon theme, and the icons and placement of the window buttons |
 | `shadow.rs` | Window shadow |
 | `appearance.rs` | Whether the system is light or dark |
-| `desktop_entry.rs` | Application menu entry and icon |
+| `desktop_entry.rs` | Application menu entry and icon, default folder program |
+| `handoff.rs` | Handing folders to an open window |
 | `places.rs` | Disks and common folders |
 | `xdg.rs` | freedesktop.org file types, folder locations and URI encoding |
 
@@ -246,6 +260,9 @@ Some features rely on external programs; if one is not installed, only that feat
   - The files themselves tell whether mfm is in the menu; nothing is stored in the settings. Each start updates them to the program's current location.
   - Only marked files, and files installed by hand following the instructions for 0.2.1 and earlier, are updated or removed. A file of the same name written by the user is left alone.
   - `gio` also sets the program's icon in the file manager.
+- **Default folder program**: puts `mfm.desktop` first for `inode/directory` in `~/.config/mimeapps.list`. The previous programs stay behind it, so removing mfm restores them.
+- **Handing over to an open window** (`handoff.rs`): each mfm has a socket in `$XDG_RUNTIME_DIR/mfm` and updates its time on focus; a new mfm tries them from newest to oldest. `startup.lock` is held during startup, like the mutex on Windows.
+  - On Wayland a window can come to the front only with the token given by the launching program (`XDG_ACTIVATION_TOKEN`), which is sent along with the path; `StartupNotify=true` in the menu entry makes the desktop provide it. winit cannot take focus on Wayland, so mfm calls `xdg_activation_v1` itself.
 - **Thumbnails and previews**:
 
   | Type | Produced by |

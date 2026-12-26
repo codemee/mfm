@@ -2888,6 +2888,7 @@ dependencies = [
  "serde",
  "sys-locale",
  "wayland-client",
+ "wayland-protocols",
  "windows",
  "windows-core",
  "windows-sys 0.101.0",
