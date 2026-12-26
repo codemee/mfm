@@ -6,7 +6,7 @@ A desktop replacement for File Explorer, Finder and the Linux Files app: split p
 
 ![mfm main window](docs/images/main.en.png)
 
-> Runs on **Windows**, **macOS** (Apple silicon) and **Linux** (Wayland and X11). Screenshots are from the Windows version.
+> Runs on **Windows**, **macOS** (Apple silicon) and **Linux** (Wayland and X11). Screenshots are from the Windows version unless marked as Linux.
 >
 > Where the text says `Ctrl`, press `⌘` on macOS; keys that differ are listed separately. Linux uses the same keys as Windows.
 
@@ -143,7 +143,6 @@ The title bar doubles as the toolbar. Drag an empty spot to move the window; dou
 On Linux the window matches other GNOME programs: rounded corners, a shadow and window buttons from the system theme, placed and ordered according to the GNOME setting.
 
 ![the window on Linux](docs/images/linux.en.png)
-
 
 | Button | Does | Windows | macOS |
 |:-:|---|---|---|

@@ -6,7 +6,7 @@
 
 ![mfm 主畫面](docs/images/main.png)
 
-> 支援 **Windows**、**macOS**（Apple 晶片）與 **Linux**（Wayland、X11）。本文的畫面取自 Windows 版。
+> 支援 **Windows**、**macOS**（Apple 晶片）與 **Linux**（Wayland、X11）。除了標明 Linux 的畫面，其餘取自 Windows 版。
 >
 > 內文以 `Ctrl` 表示的操作，在 macOS 改按 `⌘`；按鍵不同的另外列出。Linux 的按鍵和 Windows 相同。
 
@@ -143,7 +143,6 @@ sha256sum mfm-版本-linux-arm64.tar.gz       # Linux
 Linux 的視窗與其他 GNOME 程式一致：圓角、陰影、系統主題的視窗按鈕，按鈕的位置與順序依 GNOME 的設定。
 
 ![Linux 的視窗](docs/images/linux.png)
-
 
 | 按鈕 | 功能 | Windows | macOS |
 |:-:|---|---|---|
