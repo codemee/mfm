@@ -572,6 +572,20 @@ impl App {
         self.dock.push_to_focused_leaf(tab);
     }
 
+    /// 開啟系統或其他 mfm 交過來的資料夾；檔案則開啟所在的資料夾並選取。
+    fn open_received(&mut self, paths: Vec<PathBuf>) {
+        for (folder, files) in by_folder(paths) {
+            let Some(leaf) = self.focused_leaf() else {
+                return;
+            };
+            self.add_tab(leaf, folder, None);
+            if let (Some(tab), Some(first)) = (self.active_tab(), files.first()) {
+                tab.select_only(first.clone());
+                tab.selected.extend(files);
+            }
+        }
+    }
+
     fn set_color_filter(&mut self, color: Option<ColorFilter>) {
         // 同色的頁籤可能在其他窗格，先還原放大的窗格
         self.unzoom();
@@ -1248,11 +1262,8 @@ impl eframe::App for App {
         self.thumbs.begin_frame(&ctx);
         self.handle_events(&ctx);
         self.check_color_filter();
-        for folder in platform::take_folders(&ctx) {
-            if let Some(leaf) = self.focused_leaf() {
-                self.add_tab(leaf, folder, None);
-            }
-        }
+        let received = platform::take_folders(&ctx);
+        self.open_received(received);
         self.shortcuts(&ctx);
 
         // 剛載入版面時沒有焦點窗格，指定一個，作用中標示才看得到
@@ -1450,6 +1461,25 @@ impl eframe::App for App {
     }
 }
 
+/// 要開啟的資料夾，以及各自要選取的檔案；同一個資料夾的檔案放在一起。
+fn by_folder(paths: Vec<PathBuf>) -> Vec<(PathBuf, Vec<PathBuf>)> {
+    let mut groups: Vec<(PathBuf, Vec<PathBuf>)> = Vec::new();
+    for path in paths {
+        let meta = path.metadata();
+        let is_folder = meta.is_ok_and(|meta| platform::is_folder(&path, &meta));
+        let Some(parent) = path.parent().filter(|_| !is_folder) else {
+            groups.push((path, Vec::new()));
+            continue;
+        };
+        let mut same = groups.iter_mut();
+        match same.find(|(folder, files)| folder == parent && !files.is_empty()) {
+            Some((_, files)) => files.push(path),
+            None => groups.push((parent.to_path_buf(), vec![path])),
+        }
+    }
+    groups
+}
+
 #[cfg(test)]
 mod tests {
     use eframe::egui::{Event, PointerButton, Pos2, RawInput, Rect, vec2};
@@ -1531,6 +1561,24 @@ mod tests {
             self.frame(vec![Event::PointerMoved(pos), button(true)]);
             self.frame(vec![button(false)]).1
         }
+    }
+
+    #[test]
+    fn received_files_are_grouped_by_folder() {
+        let root = std::path::absolute(".").unwrap();
+        let (src, main, app) = (
+            root.join("src"),
+            root.join("src/main.rs"),
+            root.join("src/app.rs"),
+        );
+        let readme = root.join("README.md");
+        let paths = vec![src.clone(), main.clone(), readme.clone(), app.clone()];
+        let expected = [
+            (src.clone(), Vec::new()),
+            (src, vec![main, app]),
+            (root, vec![readme]),
+        ];
+        assert_eq!(by_folder(paths), expected);
     }
 
     #[test]

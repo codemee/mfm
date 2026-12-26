@@ -181,6 +181,22 @@ const ENGLISH: &[(&str, &str)] = &[
         "Folders opened from other programs open in mfm. Clear the box to undo this.",
     ),
     (
+        "「在 Finder 中顯示」改用 mfm",
+        "Use mfm for \"Show in Finder\"",
+    ),
+    (
+        "其他程式的「在 Finder 中顯示」改由 mfm 顯示；直接開啟資料夾仍使用 Finder。取消勾選就還原",
+        "\"Show in Finder\" in other programs shows the file in mfm. Folders opened directly still use Finder. Clear the box to undo this.",
+    ),
+    (
+        "請先把 mfm 移到「應用程式」資料夾，再重新打開",
+        "Move mfm to the Applications folder and open it again first",
+    ),
+    (
+        "無法變更「在 Finder 中顯示」使用的程式",
+        "Cannot change the program used for \"Show in Finder\"",
+    ),
+    (
         "資料夾已設定由其他程式開啟，請先在那個程式裡取消：{key}",
         "Another program is set to open folders. Turn that off in the program first: {key}",
     ),
@@ -423,6 +439,7 @@ const ENGLISH: &[(&str, &str)] = &[
     ("永久刪除…", "Delete permanently…"),
     ("無法用「{name}」打開", "Cannot open with “{name}”"),
     ("無法顯示資訊", "Cannot show info"),
+    ("無法在 Finder 中顯示", "Cannot show in Finder"),
     ("Finder 沒有回應。", "Finder did not respond."),
     ("封存.zip", "Archive.zip"),
     ("正在壓縮", "Compressing"),
