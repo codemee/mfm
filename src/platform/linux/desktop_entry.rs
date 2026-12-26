@@ -8,6 +8,7 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
+use super::launch::{associations, candidates};
 use crate::i18n::fill;
 
 /// 內容範本，`Exec` 換成執行檔的實際位置。
@@ -42,8 +43,10 @@ fn quote(path: &str) -> String {
     text
 }
 
+/// 去掉執行檔位置，以及 0.2.3 以後才加進範本的內容。
 fn without_exec(text: &str) -> impl Iterator<Item = &str> {
-    text.lines().filter(|line| !line.starts_with("Exec="))
+    text.lines()
+        .filter(|line| !line.starts_with("Exec=") && !line.starts_with("StartupNotify="))
 }
 
 /// `exe` 無法寫進選單項目時回傳 `None`。
@@ -178,11 +181,104 @@ pub fn set_app_menu(on: bool) -> Result<(), String> {
     let changed = if on {
         install(&data, &exe)?
     } else {
+        // 選單項目不見之後，系統就找不到 mfm 了
+        set_opens_folders(false)?;
         remove(&data)?
     };
     if changed {
         refresh(&data, &exe, on);
     }
+    Ok(())
+}
+
+const FOLDER: &str = "inode/directory";
+const ENTRY: &str = "mfm.desktop";
+const DEFAULTS: &str = "[Default Applications]";
+
+/// 在 `mimeapps.list` 的內容裡，把 mfm 放到開啟資料夾的第一順位，或拿掉它。
+///
+/// 原本指定的程式留在後面，拿掉 mfm 就回到原狀；其他內容一字不改。
+fn with_folder_handler(text: &str, on: bool) -> String {
+    let mut lines: Vec<String> = text.lines().map(str::to_owned).collect();
+    let section = lines.iter().position(|line| line.trim() == DEFAULTS);
+    let found = section.and_then(|start| {
+        let rest = lines.iter().enumerate().skip(start + 1);
+        rest.take_while(|(_, line)| !line.trim_start().starts_with('['))
+            .find(|(_, line)| {
+                line.split_once('=')
+                    .is_some_and(|(key, _)| key.trim() == FOLDER)
+            })
+            .map(|(at, _)| at)
+    });
+    let old = found.and_then(|at| lines[at].split_once('=').map(|(_, apps)| apps.to_owned()));
+    let others: Vec<&str> = old
+        .iter()
+        .flat_map(|apps| apps.split(';'))
+        .map(str::trim)
+        .filter(|app| !app.is_empty() && *app != ENTRY)
+        .collect();
+    let apps: Vec<&str> = on.then_some(ENTRY).into_iter().chain(others).collect();
+    let line = format!("{FOLDER}={};", apps.join(";"));
+    match (found, section) {
+        (Some(at), _) if apps.is_empty() => {
+            lines.remove(at);
+        }
+        (Some(at), _) => lines[at] = line,
+        (None, _) if !on => {}
+        (None, Some(at)) => lines.insert(at + 1, line),
+        (None, None) => {
+            if lines.last().is_some_and(|last| !last.is_empty()) {
+                lines.push(String::new());
+            }
+            lines.extend([DEFAULTS.to_owned(), line]);
+        }
+    }
+    lines.iter().map(|line| format!("{line}\n")).collect()
+}
+
+/// 系統是否用 mfm 開啟資料夾；`None` 表示這個系統不支援。
+pub fn opens_folders() -> Option<bool> {
+    let (defaults, _) = candidates(&associations(), &[FOLDER.to_owned()]);
+    Some(defaults.first().is_some_and(|app| app == ENTRY) && in_app_menu() == Some(true))
+}
+
+/// 改用 mfm 開啟資料夾，或還原。系統靠選單項目找到 mfm，所以會一併加入應用程式選單。
+pub fn set_opens_folders(on: bool) -> Result<(), String> {
+    if on {
+        set_app_menu(true)?;
+    }
+    let Some(dirs) = directories::BaseDirs::new() else {
+        return Ok(());
+    };
+    let file = dirs.config_dir().join("mimeapps.list");
+    // 可能是指向別處的連結，要改的是它指到的檔案
+    let file = file.canonicalize().unwrap_or(file);
+    let old = match fs::read_to_string(&file) {
+        Ok(text) => text,
+        Err(e) if e.kind() == ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(cannot_change(e)),
+    };
+    let new = with_folder_handler(&old, on);
+    if new.lines().eq(old.lines()) {
+        return Ok(());
+    }
+    // 這個檔案也記著其他類型的預設程式，寫到一半中斷不能毀掉它
+    let temp = file.with_extension("list.mfm");
+    fs::create_dir_all(dirs.config_dir())
+        .and_then(|()| fs::write(&temp, new))
+        .and_then(|()| fs::rename(&temp, &file))
+        .map_err(cannot_change)
+}
+
+fn cannot_change(error: std::io::Error) -> String {
+    fill(
+        "無法變更開啟資料夾的程式：{error}",
+        &[("error", error.to_string())],
+    )
+}
+
+/// 執行檔的位置記在選單項目裡，由 [`set_app_menu`] 更新。
+pub fn update_folder_handler() -> Result<(), String> {
     Ok(())
 }
 
@@ -240,6 +336,29 @@ mod tests {
         assert_eq!(remove(&data), Ok(false));
         assert_eq!(fs::read_to_string(&entry).unwrap(), own);
         fs::remove_dir_all(data).unwrap();
+    }
+
+    #[test]
+    fn takes_folders_over_and_gives_them_back() {
+        let original = "# 註解\n[Added Associations]\ninode/directory=x.desktop;\n\n\
+                        [Default Applications]\ntext/plain=a.desktop\n\
+                        inode/directory=nautilus.desktop\n\n[Other]\na=b\n";
+        let on = with_folder_handler(original, true);
+        assert!(
+            on.contains("\ninode/directory=mfm.desktop;nautilus.desktop;\n"),
+            "{on}"
+        );
+        assert_eq!(with_folder_handler(&on, true), on);
+        let off = with_folder_handler(&on, false);
+        let expected = original.replace("=nautilus.desktop\n", "=nautilus.desktop;\n");
+        assert_eq!(off, expected);
+        // 原本沒有指定
+        for text in ["", "[Default Applications]\ntext/plain=a.desktop\n"] {
+            let on = with_folder_handler(text, true);
+            assert!(on.contains("[Default Applications]\ninode/directory=mfm.desktop;\n"));
+            assert!(!with_folder_handler(&on, false).contains("inode/directory"));
+        }
+        assert_eq!(with_folder_handler("", false), "");
     }
 
     #[test]

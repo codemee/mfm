@@ -10,7 +10,6 @@
 //! 關閉超過 [`KEEP`] 而還有其他視窗開著，就由那些視窗刪除它的版面檔。
 //! 沒有視窗開著時留下的檔案，就是下次要一起還原的。
 
-use std::ffi::OsString;
 use std::fs::{self, File, TryLockError};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -21,7 +20,7 @@ use crate::config::{self, Store, Window};
 /// 視窗關閉後，版面檔保留多久才算是使用者不要的。
 const KEEP: Duration = Duration::from_secs(60);
 /// 開啟指定編號的視窗；還原其他視窗時由 mfm 自己使用。
-const WINDOW_ARG: &str = "--window";
+pub const WINDOW_ARG: &str = "--window";
 
 /// 啟動時決定的內容。
 pub struct Start {
@@ -200,18 +199,6 @@ fn spawn(id: u32) {
     if let Ok(mut child) = command.spawn() {
         std::thread::spawn(move || child.wait());
     }
-}
-
-/// 命令列參數：要還原的視窗編號，或要顯示的資料夾。
-pub fn parse_args(mut args: impl Iterator<Item = OsString>) -> (Option<u32>, Option<PathBuf>) {
-    let Some(first) = args.next() else {
-        return (None, None);
-    };
-    if first == WINDOW_ARG {
-        let id = args.next().and_then(|id| id.to_str()?.parse().ok());
-        return (id, None);
-    }
-    (None, Some(first.into()))
 }
 
 /// 開啟這個程序的視窗，並一起還原上次的其他視窗。
@@ -409,13 +396,5 @@ mod tests {
         a.close(&window(640.0));
         assert_eq!(restore(&dir), [640.0]);
         fs::remove_dir_all(dir).unwrap();
-    }
-
-    #[test]
-    fn arguments() {
-        let parse = |args: &[&str]| parse_args(args.iter().map(OsString::from));
-        assert_eq!(parse(&[]), (None, None));
-        assert_eq!(parse(&["--window", "3"]), (Some(3), None));
-        assert_eq!(parse(&["照片"]), (None, Some("照片".into())));
     }
 }

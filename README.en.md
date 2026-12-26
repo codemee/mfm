@@ -136,6 +136,21 @@ A few features use other programs on the system. Without them, only that feature
 | `zip` | "Compress" in the context menu |
 | The system's thumbnailers (usually included with the desktop) | Thumbnails and previews of PDF files, videos and more |
 
+## Opening folders with mfm by default
+
+On Windows and Linux, mfm can take over opening folders: click `⋯` at the top right and tick "Open folders with mfm". Untick it to go back. No administrator rights are needed.
+
+| System | Opens in mfm | Stays the same |
+|---|---|---|
+| Windows | Folders, drives and folder shortcuts double-clicked on the desktop or in File Explorer; folders opened by other programs; `Win+E` | The desktop and taskbar, including the File Explorer icon on it; items that are not real folders, such as This PC and the Recycle Bin; programs that run `explorer.exe` directly, and commands that select a file, such as "Show in File Explorer" |
+| Linux | Folders opened by other programs | Files itself; commands that select a file, such as "Show in folder" |
+
+- If an mfm window is open, the folder opens in a new tab of the window you used last. Otherwise a new window opens.
+- On Linux this also adds mfm to the application menu, which is how the system finds it.
+- After moving mfm, run it once so that it can update its location.
+- Untick the option before deleting mfm. If you already deleted it on Windows, download mfm again, run it and untick the option.
+- If another file manager has already taken over on Windows, mfm does not overwrite its settings. Turn it off in that program first.
+
 ## Toolbar
 
 The title bar doubles as the toolbar. Drag an empty spot to move the window; double-click to maximize or restore. macOS keeps its red, yellow and green buttons on the left, and double-clicking follows your choice in System Settings → Desktop & Dock.
@@ -335,7 +350,7 @@ Items that normally have only an icon, such as folders, archives and programs, s
 |---|---|
 | Language | Follow system, 中文, English |
 | Appearance | Follow system, light, dark. With Follow system, mfm changes as soon as the system switches between light and dark |
-| Desktop (Linux) | Add mfm and its icon to the application menu |
+| Desktop (Windows, Linux) | [Open folders with mfm](#opening-folders-with-mfm-by-default); on Linux also add mfm and its icon to the application menu |
 | Light / dark scheme | Built-in and custom schemes (dark defaults to EVA) |
 | Use FEditor's schemes | With [FEditor](https://github.com/codemee/feditor) installed, use the schemes chosen there |
 

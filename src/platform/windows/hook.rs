@@ -10,7 +10,9 @@ use eframe::egui;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_CONTROL, VK_MENU, VK_SHIFT};
 use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
-use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, RegisterWindowMessageW, WM_KEYDOWN};
+use windows::Win32::UI::WindowsAndMessaging::{
+    PostMessageW, RegisterWindowMessageW, WM_COPYDATA, WM_KEYDOWN,
+};
 use windows::core::w;
 
 static PASTE: AtomicBool = AtomicBool::new(false);
@@ -56,6 +58,14 @@ unsafe extern "system" fn subclass(
     if message == drag_message() {
         super::dragdrop::run_drag(window);
         return LRESULT(0);
+    }
+    if message == WM_COPYDATA
+        && let Some(result) = super::handoff::receive(window, lparam)
+    {
+        if let Some(ctx) = CONTEXT.get() {
+            ctx.request_repaint();
+        }
+        return result;
     }
     // lparam 第 30 位元表示按住不放的自動重複
     if message == WM_KEYDOWN && wparam.0 == usize::from(b'V') && lparam.0 & (1 << 30) == 0 {

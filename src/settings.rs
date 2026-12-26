@@ -49,6 +49,9 @@ pub struct Prefs {
     /// 是否在應用程式選單裡，以系統上的檔案為準；`None` 表示這個系統不需要。
     #[serde(skip)]
     pub app_menu: Option<bool>,
+    /// 系統是否用 mfm 開啟資料夾，以系統的設定為準；`None` 表示不支援。
+    #[serde(skip)]
+    pub folder_default: Option<bool>,
 }
 
 /// 目前生效的配色清單與選擇。
@@ -79,6 +82,7 @@ impl Prefs {
     pub fn with_system_state(self, from: &Self) -> Self {
         Self {
             app_menu: from.app_menu,
+            folder_default: from.folder_default,
             ..self
         }
     }
@@ -252,6 +256,22 @@ fn panel(ui: &mut Ui, prefs: &mut Prefs, problems: &[String]) {
                 ));
             });
         }
+        if let Some(on) = &mut prefs.folder_default {
+            // 上一列已經有標題時不重複
+            let label = if prefs.app_menu.is_some() {
+                ""
+            } else {
+                t("桌面整合")
+            };
+            form_row(ui, label, |ui| {
+                let tip = if cfg!(windows) {
+                    t("從桌面、其他程式或 Win+E 開啟資料夾時改用 mfm；取消勾選就還原")
+                } else {
+                    t("從其他程式開啟資料夾時改用 mfm；取消勾選就還原")
+                };
+                ui.checkbox(on, t("用 mfm 開啟資料夾")).on_hover_text(tip);
+            });
+        }
     });
     ui.separator();
     group_title(ui, t("配色"));
@@ -385,6 +405,22 @@ mod tests {
             let (panel, texts) = painted_with(prefs, &[]);
             let found = texts.iter().find(|(t, _)| t == label);
             assert_eq!(found.is_some(), app_menu.is_some());
+            assert!(found.is_none_or(|(_, rect)| panel.contains_rect(*rect)));
+        }
+    }
+
+    #[test]
+    fn folder_default_is_offered_only_where_supported() {
+        for folder_default in [None, Some(false), Some(true)] {
+            let prefs = Prefs {
+                folder_default,
+                ..Default::default()
+            };
+            let (panel, texts) = painted_with(prefs, &[]);
+            let found = texts
+                .iter()
+                .find(|(text, _)| text == t("用 mfm 開啟資料夾"));
+            assert_eq!(found.is_some(), folder_default.is_some());
             assert!(found.is_none_or(|(_, rect)| panel.contains_rect(*rect)));
         }
     }

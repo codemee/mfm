@@ -21,6 +21,7 @@
 ```
 src/
 ├─ main.rs          啟動
+├─ launch.rs        啟動參數
 ├─ app.rs           版面、快捷鍵、動作與背景事件
 ├─ chrome.rs        兼任標題列的主工具列
 ├─ settings.rs      「⋯」設定面板：語言、外觀、桌面整合、配色、版本
@@ -134,6 +135,17 @@ build.rs            Windows 內嵌圖示，macOS 內嵌 Info.plist
 - **拖放**：停用 winit 內建拖放，自行實作 `IDropTarget`。介面每一幀公布「哪塊區域代表哪個資料夾」，系統通知時據此查詢。
 - **雲端檔案**：帶有「存取時下載」屬性的檔案不讀取內容。
 - **縮圖**：系統預設在沒有縮圖時默默改給圖示；預覽窗格要說明原因，先用 `SIIGBF_THUMBNAILONLY` 只要縮圖，失敗再取圖示。
+- **預設的資料夾程式**（`folder_handler.rs`）：只寫 `HKEY_CURRENT_USER\Software\Classes`，刪掉就回到檔案總管。
+
+  | 機碼 | 作用 |
+  |---|---|
+  | `Directory\shell\open`、`Drive\shell\open` | 資料夾與磁碟；同時設為預設動作，不論程式是否指名 `open` 都會用到 |
+  | `CLSID\{52205fd8-5dfb-447d-801a-d0b52f2e83e1}\shell\opennewwindow` | `Win+E`，以 `--show` 啟動 mfm；工作列的檔案總管圖示不受影響 |
+
+  - 是否已設定以機碼裡的 `MfmManaged` 標記為準。沒有標記的同名機碼是別的程式建立的，不更動。
+  - 原本的預設動作記在 `MfmPrevious`，還原時放回去。
+  - 啟動時只在登記的執行檔已經不存在時才更新位置，執行另一份 mfm 不會改掉設定。
+- **交給已開啟的視窗**（`handoff.rs`）：帶資料夾或 `--show` 啟動時，依視窗屬性由上到下找 mfm 的主視窗，用 `WM_COPYDATA` 送出路徑後結束。啟動期間握著一個 mutex，同時開好幾個資料夾時才不會各開一個視窗。還原視窗用的 `--window` 不轉交。
 
 ## macOS 整合要點
 
@@ -182,7 +194,8 @@ build.rs            Windows 內嵌圖示，macOS 內嵌 Info.plist
 | `icons.rs` | 桌面圖示主題、視窗按鈕的圖示與位置 |
 | `shadow.rs` | 視窗陰影 |
 | `appearance.rs` | 系統的淺色或深色 |
-| `desktop_entry.rs` | 應用程式選單的項目與圖示 |
+| `desktop_entry.rs` | 應用程式選單的項目與圖示、預設的資料夾程式 |
+| `handoff.rs` | 把資料夾交給已開啟的視窗 |
 | `places.rs` | 磁碟與常用資料夾 |
 | `xdg.rs` | freedesktop.org 的檔案類型、資料夾位置與網址編碼 |
 
@@ -247,6 +260,9 @@ build.rs            Windows 內嵌圖示，macOS 內嵌 Info.plist
   - 是否已加入以檔案為準，不記在設定檔裡；每次啟動時更新成目前執行檔的位置。
   - 只更新或移除有標記的檔案，以及依 0.2.1 以前的說明手動安裝的檔案；使用者自己寫的同名檔案不動。
   - 另外用 `gio` 設定檔案管理員裡執行檔的圖示。
+- **預設的資料夾程式**：把 `mfm.desktop` 放到 `~/.config/mimeapps.list` 裡 `inode/directory` 的第一順位。原本的程式留在後面，拿掉 mfm 就還原。
+- **交給已開啟的視窗**（`handoff.rs`）：每個 mfm 在 `$XDG_RUNTIME_DIR/mfm` 有一個 socket，取得焦點時更新它的時間，新啟動的 mfm 由新到舊嘗試。啟動期間鎖住 `startup.lock`，作用和 Windows 的 mutex 相同。
+  - Wayland 要有啟動程式給的憑證（`XDG_ACTIVATION_TOKEN`）才能跳到最前面，隨路徑一起送出；選單項目的 `StartupNotify=true` 讓桌面提供它。winit 在 Wayland 不支援取得焦點，自己呼叫 `xdg_activation_v1`。
 - **縮圖與預覽**：
 
   | 類型 | 產生方式 |

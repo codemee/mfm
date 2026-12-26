@@ -94,6 +94,7 @@ pub fn init(frame: &(impl HasDisplayHandle + HasWindowHandle), ctx: &egui::Conte
         match (frame.display_handle().map(|h| h.as_raw()), window) {
             (Ok(RawDisplayHandle::Wayland(handle)), RawWindowHandle::Wayland(window)) => {
                 super::shadow::start(handle.display, window.surface);
+                super::handoff::start_wayland(handle.display, window.surface);
                 super::wayland::start(handle.display, window.surface)
                     .map(|clipboard| Box::new(clipboard) as Box<dyn Backend>)
             }
