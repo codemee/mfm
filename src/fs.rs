@@ -8,7 +8,7 @@ use std::sync::mpsc::{Receiver, channel};
 use std::time::SystemTime;
 
 use eframe::egui;
-use notify::{RecommendedWatcher, RecursiveMode, Watcher};
+use notify::{RecursiveMode, Watcher};
 
 use crate::platform;
 
@@ -31,7 +31,7 @@ pub struct Origin(pub Option<PathBuf>);
 pub struct Listing {
     pub entries: Result<Vec<Entry>, String>,
     /// 存活期間持續監看該資料夾（資源回收筒則是每個磁碟的）。
-    pub watcher: Option<RecommendedWatcher>,
+    pub watcher: Option<platform::Watch>,
 }
 
 fn read(path: &Path) -> std::io::Result<Vec<Entry>> {
@@ -130,10 +130,10 @@ pub fn load(path: PathBuf, dirty: Arc<AtomicBool>, ctx: egui::Context) -> Receiv
     let (tx, rx) = channel();
     std::thread::spawn(move || {
         // 先開始監看再列目錄，中間發生的變動才不會漏掉
-        let watcher_ctx = ctx.clone();
+        let (watcher_ctx, changed) = (ctx.clone(), dirty.clone());
         let watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
             if event.is_ok_and(|e| !e.kind.is_access()) {
-                dirty.store(true, AtomicOrdering::Relaxed);
+                changed.store(true, AtomicOrdering::Relaxed);
                 watcher_ctx.request_repaint();
             }
         })
@@ -147,7 +147,7 @@ pub fn load(path: PathBuf, dirty: Arc<AtomicBool>, ctx: egui::Context) -> Receiv
             } else {
                 w.watch(&path, RecursiveMode::NonRecursive).ok()?;
             }
-            Some(w)
+            Some(platform::Watch::new(&path, w, dirty))
         });
         let entries = if platform::is_trash(&path) {
             read_trash()

@@ -2,6 +2,7 @@ mod clipboard;
 mod context_menu;
 mod dragdrop;
 mod dragimage;
+mod eject;
 mod fileops;
 mod folder_handler;
 mod frame;
@@ -11,6 +12,7 @@ mod icons;
 mod pidl;
 mod quickaccess;
 mod recyclebin;
+mod removal;
 mod thumbnail;
 mod win_e;
 mod winicon;
@@ -27,14 +29,16 @@ use windows::Win32::Foundation::HWND;
 use windows::Win32::Storage::FileSystem::FILE_ATTRIBUTE_HIDDEN;
 use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize};
 use windows::Win32::UI::Shell::ShellExecuteW;
-use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
-use windows::core::{PCWSTR, w};
+use windows::Win32::UI::WindowsAndMessaging::{MB_ICONWARNING, MB_OK, MessageBoxW, SW_SHOWNORMAL};
+use windows::core::{HSTRING, PCWSTR, w};
 
 pub use clipboard::{
     clipboard_clear, clipboard_cut, clipboard_get, clipboard_sequence, clipboard_set,
 };
 pub use context_menu::ContextMenu;
 pub use dragdrop::start_drag;
+pub(super) use eject::eject_drive;
+pub use eject::{can_eject, space};
 pub use fileops::{delete, empty_trash, purge, rename, restore, transfer, undo};
 pub use folder_handler::{opens_folders, set_opens_folders, update_folder_handler};
 pub use frame::{max_button_hovered, set_max_button};
@@ -43,6 +47,7 @@ pub use hook::take_paste_request;
 pub use icons::{drives, file_icon, shell_info};
 pub use quickaccess::quick_access;
 pub use recyclebin::{trash_folders, trash_has_items, trash_icon, trash_items};
+pub use removal::Watch;
 pub use thumbnail::{content_thumbnail, decode_ansi, is_online_only, large_icon, thumbnail};
 pub use winicon::apply_once as apply_window_icon;
 
@@ -82,6 +87,18 @@ pub fn is_hidden(_name: &str, meta: &std::fs::Metadata) -> bool {
 /// 是否當成資料夾瀏覽。
 pub fn is_folder(_path: &Path, meta: &std::fs::Metadata) -> bool {
     meta.is_dir()
+}
+
+/// 顯示訊息，不等待使用者關閉。
+pub fn message(title: String, detail: String) {
+    std::thread::spawn(move || unsafe {
+        MessageBoxW(
+            Some(main_window()),
+            &HSTRING::from(detail),
+            &HSTRING::from(title),
+            MB_OK | MB_ICONWARNING,
+        );
+    });
 }
 
 /// 用系統預設程式開啟。啟動外部程式可能耗時，放到背景執行緒。

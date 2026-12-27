@@ -23,6 +23,8 @@ pub enum MenuTarget {
 #[cfg(windows)]
 mod windows;
 #[cfg(windows)]
+use self::windows as native;
+#[cfg(windows)]
 pub use self::windows::*;
 
 #[cfg(target_os = "macos")]
@@ -48,6 +50,42 @@ mod fileops;
 mod transfer;
 #[cfg(not(windows))]
 pub use self::fileops::{delete, empty_trash, purge, rename, restore, transfer, undo};
+
+/// 磁碟的空間，單位是位元組。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Space {
+    /// 使用者還能用多少。
+    pub free: u64,
+    pub total: u64,
+}
+
+/// 退出磁碟，回傳跟著消失的磁碟（同一個 USB 磁碟可能有好幾個分割區）；失敗時回傳原因。
+/// 會等到退出完成，只能在背景執行緒呼叫。
+pub fn eject(drive: &Path) -> Result<Vec<PathBuf>, String> {
+    let mut gone = drives();
+    native::eject_drive(drive)?;
+    let left = drives();
+    gone.retain(|d| d != drive && !left.contains(d));
+    gone.push(drive.to_path_buf());
+    Ok(gone)
+}
+
+/// 監看中的資料夾；丟棄時停止監看。Windows 的版本在 `windows` 模組，磁碟要退出時會先放開。
+#[cfg(not(windows))]
+pub struct Watch {
+    _watcher: notify::RecommendedWatcher,
+}
+
+#[cfg(not(windows))]
+impl Watch {
+    pub fn new(
+        _folder: &Path,
+        watcher: notify::RecommendedWatcher,
+        _dirty: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    ) -> Self {
+        Self { _watcher: watcher }
+    }
+}
 
 /// 建立「新增資料夾」，名稱重複時加上編號。
 pub fn create_folder(parent: &Path) -> std::io::Result<PathBuf> {

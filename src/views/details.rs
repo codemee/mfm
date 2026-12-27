@@ -17,7 +17,7 @@ use super::{Action, Icons, background_input, item_input, marquee, trash};
 use crate::dnd::Zone;
 use crate::fs::{self, Entry, SortKey};
 use crate::i18n::{fill, t};
-use crate::platform::{Shortcut, tip};
+use crate::platform::{Shortcut, Space, tip};
 use crate::tab::Tab;
 
 const ROW_HEIGHT: f32 = 24.0;
@@ -105,6 +105,17 @@ pub fn format_size(bytes: u64) -> String {
         unit += 1;
     }
     format!("{value:.1} {}", UNITS[unit])
+}
+
+/// 磁碟的剩餘空間與總容量。
+pub fn format_space(space: Space) -> String {
+    fill(
+        "剩餘 {free}，共 {total}",
+        &[
+            ("free", format_size(space.free)),
+            ("total", format_size(space.total)),
+        ],
+    )
 }
 
 pub fn kind(entry: &Entry) -> String {

@@ -8,6 +8,7 @@ pub(super) mod copy;
 mod desktop_entry;
 pub(super) mod dialogs;
 mod dragdrop;
+mod eject;
 mod handoff;
 mod icons;
 mod launch;
@@ -33,7 +34,10 @@ pub use context_menu::ContextMenu;
 pub use desktop_entry::{
     in_app_menu, opens_folders, set_app_menu, set_opens_folders, update_folder_handler,
 };
+pub use dialogs::message;
 pub use dragdrop::start_drag;
+pub use eject::can_eject;
+pub(super) use eject::eject_drive;
 pub use handoff::{hand_off, take_folders, take_token};
 pub use icons::{button_layout, caption_icon, file_icon, shell_info, trash_icon};
 pub use launch::open;
@@ -66,6 +70,26 @@ pub(super) fn with_pool(work: impl FnOnce()) {
 
 pub fn is_hidden(name: &str, _meta: &std::fs::Metadata) -> bool {
     name.starts_with('.')
+}
+
+/// `path` 所在磁碟的空間。
+pub fn space(path: &Path) -> Option<super::Space> {
+    use std::os::unix::ffi::OsStrExt;
+    let path = std::ffi::CString::new(path.as_os_str().as_bytes()).ok()?;
+    let mut info = std::mem::MaybeUninit::<libc::statvfs>::uninit();
+    // SAFETY: 路徑是有效的字串；成功時系統會填滿 `info`
+    let info = unsafe {
+        if libc::statvfs(path.as_ptr(), info.as_mut_ptr()) != 0 {
+            return None;
+        }
+        info.assume_init()
+    };
+    let space = super::Space {
+        free: info.f_bavail * info.f_frsize,
+        total: info.f_blocks * info.f_frsize,
+    };
+    // `/proc` 等虛擬資料夾沒有大小
+    (space.total > 0).then_some(space)
 }
 
 /// 是否當成資料夾瀏覽。

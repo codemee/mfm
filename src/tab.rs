@@ -4,21 +4,23 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::mpsc::Receiver;
+use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::{Duration, Instant};
 
 use eframe::egui;
-use notify::RecommendedWatcher;
 use serde::{Deserialize, Serialize};
 
 use crate::fs::{self, Entry, Listing, SortKey};
 use crate::i18n::t;
-use crate::platform;
+use crate::platform::{self, Space};
 use crate::search::{self, Message, Query, Recheck, Words};
 use crate::views::marquee::Marquee;
 
 /// 連續的檔案變動（例如複製大量檔案）最多每隔這麼久重讀一次。
 const RELOAD_INTERVAL: Duration = Duration::from_millis(400);
+
+/// 磁碟的剩餘空間多久查一次。
+const SPACE_INTERVAL: Duration = Duration::from_secs(10);
 
 /// 停止打字這麼久之後才開始搜尋子資料夾。
 const SEARCH_DELAY: Duration = Duration::from_millis(250);
@@ -219,7 +221,14 @@ pub struct Tab {
     #[serde(skip)]
     last_load: Option<Instant>,
     #[serde(skip)]
-    watcher: Option<RecommendedWatcher>,
+    watcher: Option<platform::Watch>,
+    /// 目前資料夾所在磁碟的空間。
+    #[serde(skip)]
+    pub space: Option<Space>,
+    #[serde(skip)]
+    space_loading: Option<Receiver<Option<Space>>>,
+    #[serde(skip)]
+    space_loaded_at: Option<Instant>,
 }
 
 impl Tab {
@@ -257,6 +266,9 @@ impl Tab {
             loaded: false,
             last_load: None,
             watcher: None,
+            space: None,
+            space_loading: None,
+            space_loaded_at: None,
         }
     }
 
@@ -285,6 +297,7 @@ impl Tab {
 
     /// 每次繪製前呼叫：接收背景結果，必要時重新讀取。
     pub fn poll(&mut self, ctx: &egui::Context, show_hidden: bool) {
+        self.poll_space(ctx);
         self.poll_search(ctx, show_hidden);
         if let Some(rx) = &self.loading
             && let Ok(listing) = rx.try_recv()
@@ -328,6 +341,38 @@ impl Tab {
                 _ => self.load(ctx),
             }
         }
+    }
+
+    /// 在背景查詢剩餘空間；資料夾有變動或隔一段時間就再查一次。
+    fn poll_space(&mut self, ctx: &egui::Context) {
+        // 資源回收筒不屬於某一個磁碟
+        if self.is_trash() {
+            return;
+        }
+        if let Some(rx) = &self.space_loading {
+            match rx.try_recv() {
+                Ok(space) => self.space = space,
+                Err(TryRecvError::Empty) => return,
+                Err(TryRecvError::Disconnected) => {}
+            }
+            self.space_loading = None;
+        }
+        let due = self.space_loaded_at.map(|t| t + SPACE_INTERVAL);
+        if due.is_some_and(|due| due > Instant::now()) {
+            return;
+        }
+        let (tx, rx) = channel();
+        let (path, ctx) = (self.path.clone(), ctx.clone());
+        let old = self.space;
+        std::thread::spawn(move || {
+            let space = platform::space(&path);
+            let _ = tx.send(space);
+            if space != old {
+                ctx.request_repaint();
+            }
+        });
+        self.space_loading = Some(rx);
+        self.space_loaded_at = Some(Instant::now());
     }
 
     fn apply_pending(&mut self) {
@@ -389,6 +434,7 @@ impl Tab {
     fn load(&mut self, ctx: &egui::Context) {
         self.dirty.store(false, Ordering::Relaxed);
         self.last_load = Some(Instant::now());
+        self.space_loaded_at = None;
         self.watcher = None;
         self.loading = Some(fs::load(self.path.clone(), self.dirty.clone(), ctx.clone()));
     }
@@ -585,6 +631,9 @@ impl Tab {
         self.loading = None;
         self.loaded = false;
         self.watcher = None;
+        self.space = None;
+        self.space_loading = None;
+        self.space_loaded_at = None;
         // 換一個新旗標，舊資料夾的監看事件不會影響新資料夾
         self.dirty = Arc::default();
     }

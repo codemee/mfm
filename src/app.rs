@@ -26,6 +26,8 @@ use crate::views::{self, Action, Icons};
 
 const AUTOSAVE_INTERVAL: Duration = Duration::from_secs(5);
 const STATUS_HEIGHT: f32 = 20.0;
+/// 窗格至少這麼寬，狀態列才顯示磁碟的剩餘空間。
+const SPACE_MIN_WIDTH: f32 = 320.0;
 /// 窗格之間與視窗內緣的間距。
 const GAP: f32 = 6.0;
 const MARGIN: egui::Margin = egui::Margin::same(GAP as i8);
@@ -194,6 +196,26 @@ impl TabViewer for Viewer<'_> {
                 .max_rect(status)
                 .layout(egui::Layout::left_to_right(egui::Align::Center)),
             |ui| {
+                if let Some(space) = tab.space
+                    && status.width() >= SPACE_MIN_WIDTH
+                {
+                    let text = egui::RichText::new(views::details::format_space(space)).weak();
+                    let galley = egui::WidgetText::from(text).into_galley(
+                        ui,
+                        Some(egui::TextWrapMode::Extend),
+                        f32::INFINITY,
+                        egui::TextStyle::Body,
+                    );
+                    let size = galley.size();
+                    let pos = egui::pos2(
+                        status.right() - size.x - 4.0,
+                        status.center().y - size.y / 2.0,
+                    );
+                    let color = ui.visuals().weak_text_color();
+                    ui.painter().galley(pos, galley, color);
+                    // 左邊的文字不能蓋到剩餘空間
+                    ui.set_max_width((status.width() - size.x - 16.0).max(0.0));
+                }
                 let search = tab.search_status();
                 let searching = search.as_ref().is_some_and(|s| s.running);
                 if searching || (tab.is_loading() && tab.entries.is_empty()) {
@@ -443,6 +465,8 @@ enum Event {
     Rename(u64),
     /// 新資料夾建立完成。
     Created(u64, PathBuf),
+    /// 退出磁碟的結果：跟著消失的磁碟，或失敗的原因。
+    Ejected(PathBuf, Result<Vec<PathBuf>, String>),
 }
 
 /// 送出事件並喚醒介面。
@@ -787,6 +811,7 @@ impl App {
                         tab.mark_changed();
                     }
                 }
+                Event::Ejected(drive, result) => self.ejected(&drive, result),
                 Event::Rename(id) => {
                     if let Some(tab) = self.tab_mut(id) {
                         tab.start_rename();
@@ -821,6 +846,42 @@ impl App {
         if sequence != self.clipboard_seen {
             self.clipboard_seen = sequence;
             self.cut = platform::clipboard_cut().into_iter().collect();
+        }
+    }
+
+    fn eject(&mut self, ctx: &egui::Context, drive: PathBuf) {
+        if !self.sidebar.start_eject(&drive) {
+            return;
+        }
+        let (events, ctx) = (self.events.0.clone(), ctx.clone());
+        std::thread::spawn(move || {
+            let result = platform::eject(&drive);
+            notify(&events, &ctx, Event::Ejected(drive, result));
+        });
+    }
+
+    fn ejected(&mut self, drive: &Path, result: Result<Vec<PathBuf>, String>) {
+        let name = self.sidebar.drive_name(drive);
+        match result {
+            Ok(gone) => {
+                self.sidebar.end_eject(drive, &gone);
+                let hidden = self.zoom.iter_mut();
+                let tabs = hidden
+                    .flat_map(|(full, _)| full.iter_all_tabs_mut())
+                    .chain(self.dock.iter_all_tabs_mut());
+                for (_, tab) in tabs {
+                    if gone.iter().any(|d| tab.path.starts_with(d)) {
+                        tab.navigate(home_dir());
+                    } else if tab.is_trash() {
+                        // 裡面可能有那個磁碟上的項目
+                        tab.mark_changed();
+                    }
+                }
+            }
+            Err(reason) => {
+                self.sidebar.end_eject(drive, &[]);
+                platform::message(fill("無法退出「{name}」", &[("name", name)]), reason);
+            }
         }
     }
 
@@ -1446,6 +1507,7 @@ impl eframe::App for App {
                     }
                 }
                 Action::AddFavorite(path) => self.sidebar.add_favorite(path),
+                Action::Eject(drive) => self.eject(&ctx, drive),
                 Action::TogglePreview => self.show_preview = !self.show_preview,
                 Action::SystemMenu(path) => {
                     let (events, ctx) = (self.events.0.clone(), ctx.clone());

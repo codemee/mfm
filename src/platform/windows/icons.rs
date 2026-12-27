@@ -86,12 +86,14 @@ pub fn shell_info(path: &Path) -> Option<(String, Option<Rgba>)> {
     }
 }
 
-/// 目前掛載的磁碟根目錄。
+/// 目前掛載的磁碟根目錄。沒有插卡的讀卡機插槽也有代號，不列出。
 pub fn drives() -> Vec<PathBuf> {
     let mask = unsafe { GetLogicalDrives() };
     (0..26u8)
         .filter(|i| mask & (1 << i) != 0)
-        .map(|i| PathBuf::from(format!("{}:\\", char::from(b'A' + i))))
+        .map(|i| char::from(b'A' + i))
+        .filter(|&letter| !super::eject::is_empty(letter))
+        .map(|letter| PathBuf::from(format!("{letter}:\\")))
         .collect()
 }
 

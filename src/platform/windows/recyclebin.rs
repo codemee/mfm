@@ -27,6 +27,8 @@ pub fn trash_folders() -> Vec<PathBuf> {
     icons::drives()
         .into_iter()
         .filter(|drive| unsafe { GetDriveTypeW(PCWSTR(wide(drive).as_ptr())) } == FIXED)
+        // 監看會擋住退出；外接硬碟的回收筒有變動時不會自動更新
+        .filter(|drive| !super::can_eject(drive))
         .filter_map(|drive| std::fs::read_dir(drive.join("$Recycle.Bin")).ok())
         .flat_map(|users| users.flatten().map(|user| user.path()))
         // 其他使用者的讀不到

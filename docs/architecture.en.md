@@ -126,6 +126,7 @@ Nothing changes the layout or does slow work while drawing: interactions are col
 | Work | Where | Why |
 |---|---|---|
 | Listing folders, querying drives and display names | Separate background threads | An unresponsive network drive must not freeze the UI |
+| Free space, ejecting | Separate background threads; the sidebar leaves the drive alone while it is being ejected | Ejecting waits until all data is written, which can take long |
 | Searching subfolders | Background thread that delivers matches every 0.15 s; changing the query cancels the old one | Early matches show at once and large folders do not freeze the UI |
 | Context menu | Dedicated STA thread with a hidden window | The menu is a modal loop and shell extensions may hang |
 | Copy, move, delete, rename | One thread each, running `IFileOperation` | System progress dialog, conflict handling, Recycle Bin |
@@ -159,6 +160,8 @@ The rows for the menu, file operations and dragging describe Windows. On macOS:
   - The previous default verb is kept in `MfmPrevious` and put back when the option is turned off.
   - At startup the location is updated only if the registered program no longer exists, so running another copy of mfm does not change the setting.
 - **`Win+E`** (`win_e.rs`): newer versions of Windows 11 (confirmed on build 26300) open File Explorer directly and ignore the key above. While mfm is open and the option is on, a low-level keyboard hook intercepts the shortcut. The hook has its own thread so that a busy interface does not slow down the keyboard system-wide. mfm then sends an unassigned key registered as a hotkey: only a program that receives a hotkey may bring a window to the front, and releasing Win does not open the Start menu. The raw keyboard input registered by winit would disable the hook while mfm is in front, so mfm removes that registration.
+- **Ejecting USB drives** (`eject.rs`): finds the physical disk behind the drive letter and calls `CM_Request_Device_EjectW` on its USB device, the same as "Safely Remove Hardware" on the taskbar. For memory cards in built-in slots or multi-slot readers only the media is ejected, so the reader stays: lock, dismount, then `IOCTL_STORAGE_EJECT_MEDIA`.
+- **Letting go of a drive being removed** (`removal.rs`): watching a folder keeps it open, which stops the drive from being ejected. Watched USB drives are registered with `RegisterDeviceNotification`, and watching stops when the system asks whether the drive can go. This also works when it is ejected from another window, File Explorer or the taskbar. If the drive stays, watching resumes once there has been no new attempt for 2 seconds.
 - **Handing over to an open window** (`handoff.rs`): when started with a folder or `--show`, mfm looks for its main windows from top to bottom by a window property, sends the path with `WM_COPYDATA` and exits. A mutex is held during startup so that opening several folders at once does not open several windows. `--window`, used to restore windows, is never handed over.
 
 ## macOS notes
@@ -174,6 +177,7 @@ The rows for the menu, file operations and dragging describe Windows. On macOS:
 | `hook.rs` | Event hook for the main window |
 | `folder_handler.rs`, `open_event.rs` | Using mfm for "Show in Finder", and receiving folders and files from the system |
 | `title_bar.rs` | Toolbar that doubles as the title bar |
+| `eject.rs` | Free space and ejecting disks |
 | `icons.rs`, `thumbnail.rs`, `places.rs`, `text.rs` | Icons, thumbnails, drives and sidebar, legacy text encodings |
 
 - **File operations**: files are copied with `copyfile` (a clone on APFS) to a temporary `.mfm-*.partial` file, then renamed with `renamex_np` and `RENAME_EXCL`, which fails instead of overwriting an existing file.
@@ -186,6 +190,7 @@ The rows for the menu, file operations and dragging describe Windows. On macOS:
 - **Drag and drop**: a transparent view on top receives drops; its `hitTest:` returns nil so mouse events pass through. A drag swallows the mouse-up event, so one is sent to egui afterwards. As a source mfm never deletes files; the receiver performs the move.
 - **Title bar**: the same approach as [FEditor](https://github.com/codemee/feditor/blob/main/docs/macos-titlebar.en.md). The system title bar is transparent and carries an empty `NSToolbar` (`unifiedCompact`), so the system centers the red, yellow and green buttons 20 points below the top edge; the toolbar's vertical margins are derived from that, with 78 points left free. In full screen the gap closes and the `NSToolbar` is removed, or it would slide out over our toolbar. Double-clicking reads `AppleActionOnDoubleClick`; "Fill" has no public API and is treated as zoom.
 - **Thumbnails**: `QLThumbnailGenerator` is asked for content thumbnails only; on failure the file icon is used and the error code goes to stderr.
+- **Free space and ejecting**: free space matches Finder and includes what the system can purge by itself. Ejecting uses `unmountVolumeAtURL` of `NSFileManager` and covers the other partitions too.
 - **Same drive**: compares device numbers. If they cannot be read, the drives count as different, which means copy.
 - **System folder names**: the embedded `Info.plist` sets `CFBundleAllowMixedLocalizations`, so names such as Downloads follow the system language.
 
@@ -214,6 +219,7 @@ Some features rely on external programs; if one is not installed, only that feat
 | `desktop_entry.rs` | Application menu entry and icon, default folder program |
 | `handoff.rs` | Handing folders to an open window |
 | `places.rs` | Disks and common folders |
+| `eject.rs` | Ejecting USB drives |
 | `xdg.rs` | freedesktop.org file types, folder locations and URI encoding |
 
 - **File operations**: same flow as macOS, with `renameat2` and `RENAME_NOREPLACE` for renaming. Blocks are shared on btrfs and XFS, and sparse files stay sparse. Permissions, times and extended attributes are kept where the target disk can store them.
@@ -253,6 +259,7 @@ Some features rely on external programs; if one is not installed, only that feat
 
 - **Icons**: found through the icon theme specification, in the current theme first and then in the themes it inherits. The theme name comes from `gsettings`; restart mfm after changing it.
 - **System appearance** (`appearance.rs`): winit cannot tell light from dark on Linux, so mfm asks the XDG Desktop Portal and subscribes to changes, falling back to `gsettings` when there is no answer.
+- **Ejecting USB drives**: through the D-Bus interface of UDisks2: unmount every partition, lock encrypted ones, then power the drive off. Multi-slot card readers only eject the media. Disks that UDisks2 marks as system disks cannot be ejected.
 - **Sidebar**: disks come from `/proc/self/mounts`. Only the root, `/media`, `/mnt` and other user disks are listed, plus network disks connected in GNOME Files (`$XDG_RUNTIME_DIR/gvfs`); disks that are not mounted are left out. Quick access is the home folder, the XDG user folders and the GNOME Files bookmarks.
 - **Diagram fonts**: DejaVu Sans Mono and Noto Sans CJK first, otherwise `fc-match` is asked.
 - **Title bar**: on Wayland, GNOME does not draw window frames for programs; the buttons, rounded corners and shadows of GTK programs are drawn by GTK itself. mfm draws the same look:
