@@ -86,7 +86,7 @@ pub fn shell_info(path: &Path) -> Option<(String, Option<Rgba>)> {
     }
 }
 
-/// 目前掛載的磁碟根目錄。和檔案總管一樣，不列出沒有媒體的讀卡機插槽。
+/// 目前掛載的磁碟根目錄。沒有插卡的讀卡機插槽也有代號，不列出。
 pub fn drives() -> Vec<PathBuf> {
     let mask = unsafe { GetLogicalDrives() };
     (0..26u8)
