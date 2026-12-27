@@ -111,6 +111,7 @@ pub enum Icon {
     View,
     Copy,
     Save,
+    Eject,
 }
 
 fn rectangle(x: f32, y: f32, w: f32, h: f32) -> Vec<(f32, f32)> {
@@ -188,6 +189,16 @@ impl Icon {
                 vec![(7.2, 10.2), (12.0, 15.0), (16.8, 10.2)],
                 vec![(4.2, 15.75), (4.2, 19.8), (19.8, 19.8), (19.8, 15.75)],
             ],
+            Icon::Eject => vec![
+                vec![
+                    (12.0, 5.0),
+                    (19.5, 14.0),
+                    (4.5, 14.0),
+                    (12.0, 5.0),
+                    (19.5, 14.0),
+                ],
+                vec![(4.5, 19.0), (19.5, 19.0)],
+            ],
         }
     }
 }
@@ -240,7 +251,13 @@ fn sized_icon(
     } else {
         visuals.weak_text_color().gamma_multiply(0.5)
     };
-    let origin = rect.center() - vec2(glyph, glyph) / 2.0;
+    paint_icon(ui, icon, rect.center(), glyph, color);
+    response.on_hover_text(tooltip)
+}
+
+/// 只畫圖示，位置與滑鼠操作由呼叫端處理。
+pub fn paint_icon(ui: &Ui, icon: Icon, center: Pos2, glyph: f32, color: Color32) {
+    let origin = center - vec2(glyph, glyph) / 2.0;
     for line in icon.lines() {
         let points: Vec<Pos2> = line
             .into_iter()
@@ -249,7 +266,6 @@ fn sized_icon(
         ui.painter()
             .add(egui::Shape::line(points, Stroke::new(1.4, color)));
     }
-    response.on_hover_text(tooltip)
 }
 
 #[cfg(test)]

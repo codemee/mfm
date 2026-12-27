@@ -6,6 +6,7 @@ mod context_menu;
 pub(super) mod copy;
 pub(super) mod dialogs;
 mod dragdrop;
+mod eject;
 mod fileops;
 mod folder_handler;
 mod hook;
@@ -33,7 +34,10 @@ pub use clipboard::{
     clipboard_clear, clipboard_cut, clipboard_get, clipboard_sequence, clipboard_set,
 };
 pub use context_menu::ContextMenu;
+pub use dialogs::message;
 pub use dragdrop::start_drag;
+pub(super) use eject::eject_drive;
+pub use eject::{can_eject, space};
 pub(super) use fileops::{trash, untrashed, with_pool};
 pub use folder_handler::{opens_folders, set_opens_folders};
 pub use hook::take_paste_request;

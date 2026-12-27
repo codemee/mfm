@@ -12,10 +12,16 @@ use eframe::egui::{
 use crate::dnd::Zone;
 use crate::fs::{self, Folder};
 use crate::i18n::t;
-use crate::platform::{self, Shortcut};
+use crate::platform::{self, Shortcut, Space};
+use crate::theme;
+use crate::views::details::format_space;
 use crate::views::{self, Action, Icons};
 
 const ROW_HEIGHT: f32 = 24.0;
+/// 磁碟的列在名稱下面多出來的高度，放剩餘空間。
+const SPACE_HEIGHT: f32 = 19.0;
+/// 剩餘空間低於這個比例時用醒目的顏色。
+const LOW_SPACE: f32 = 0.1;
 const HEADER_HEIGHT: f32 = 22.0;
 const INDENT: f32 = 14.0;
 /// 磁碟清單與展開中的資料夾多久重讀一次。
@@ -23,13 +29,28 @@ const REFRESH: Duration = Duration::from_secs(5);
 const QUICK_REFRESH: Duration = Duration::from_secs(15);
 
 type Rgba = (usize, usize, Vec<u8>);
-type Info = (PathBuf, Option<(String, Option<Rgba>)>);
+
+/// 背景查詢的結果。
+struct Info {
+    path: PathBuf,
+    shell: Option<(String, Option<Rgba>)>,
+    /// 只有查詢磁碟時才有。
+    disk: Option<Disk>,
+}
+
+#[derive(Clone, Copy, Default)]
+struct Disk {
+    /// 沒有插卡的讀卡機等查不到。
+    space: Option<Space>,
+    can_eject: bool,
+}
 
 /// 系統顯示名稱與圖示。
 #[derive(Default)]
 struct Place {
     name: Option<String>,
     icon: Option<TextureHandle>,
+    disk: Disk,
 }
 
 #[derive(Default)]
@@ -48,6 +69,8 @@ struct Row<'a> {
     /// `None` 表示沒有展開箭頭。
     expanded: Option<bool>,
     faded: bool,
+    disk: Disk,
+    ejecting: bool,
 }
 
 #[derive(Default)]
@@ -68,6 +91,8 @@ pub struct Sidebar {
     infos: Vec<Receiver<Info>>,
     /// 查詢中的路徑。
     querying: HashSet<PathBuf>,
+    /// 正在退出的磁碟；這段期間不去讀取它。
+    ejecting: HashSet<PathBuf>,
     /// 檔案總管「快速存取」的資料夾。
     quick: Vec<PathBuf>,
     quick_loading: Option<Receiver<Vec<PathBuf>>>,
@@ -114,6 +139,7 @@ impl Sidebar {
             places: HashMap::new(),
             infos: Vec::new(),
             querying: HashSet::new(),
+            ejecting: HashSet::new(),
             quick: Vec::new(),
             quick_loading: None,
             quick_loaded_at: None,
@@ -138,13 +164,43 @@ impl Sidebar {
         }
     }
 
+    /// 開始退出磁碟；已經在退出時回傳 `false`。
+    pub fn start_eject(&mut self, drive: &Path) -> bool {
+        self.ejecting.insert(drive.to_path_buf())
+    }
+
+    /// 退出結束；`gone` 是已經消失的磁碟，失敗時是空的。
+    pub fn end_eject(&mut self, drive: &Path, gone: &[PathBuf]) {
+        self.ejecting.remove(drive);
+        self.drives.retain(|d| !gone.contains(d));
+        self.expanded
+            .retain(|p| !gone.iter().any(|d| p.starts_with(d)));
+        self.nodes
+            .retain(|p, _| !gone.iter().any(|d| p.starts_with(d)));
+        for path in gone {
+            self.places.remove(path);
+        }
+        // 進行中的查詢可能是退出之前的結果，重新查一次
+        self.drives_loading = None;
+        self.drives_loaded_at = None;
+    }
+
+    pub fn drive_name(&self, drive: &Path) -> String {
+        let place = self.places.get(drive);
+        place
+            .and_then(|p| p.name.clone())
+            .unwrap_or_else(|| drive.display().to_string())
+    }
+
     fn poll(&mut self, ctx: &egui::Context) {
         if let Some(rx) = &self.drives_loading
             && let Ok(drives) = rx.try_recv()
         {
             // 磁碟標籤可能改了（換隨身碟等），重新查詢
             for drive in &drives {
-                self.request_info(ctx, drive.clone());
+                if !self.ejecting.contains(drive) {
+                    self.request_info(ctx, drive.clone(), true);
+                }
             }
             self.drives = drives;
             self.drives_loading = None;
@@ -190,15 +246,21 @@ impl Sidebar {
             .collect();
         for path in missing {
             self.places.insert(path.clone(), Place::default());
-            self.request_info(ctx, path);
+            self.request_info(ctx, path, false);
         }
         let places = &mut self.places;
         let querying = &mut self.querying;
         self.infos.retain(|rx| match rx.try_recv() {
-            Ok((path, info)) => {
-                querying.remove(&path);
-                if let Some((name, icon)) = info {
-                    let place = places.entry(path).or_default();
+            Ok(info) => {
+                querying.remove(&info.path);
+                if info.shell.is_none() && info.disk.is_none() {
+                    return false;
+                }
+                let place = places.entry(info.path).or_default();
+                if let Some(disk) = info.disk {
+                    place.disk = disk;
+                }
+                if let Some((name, icon)) = info.shell {
                     place.name = Some(name);
                     place.icon = icon.and_then(|i| views::texture(ctx, i));
                 }
@@ -210,15 +272,22 @@ impl Sidebar {
     }
 
     /// 每個路徑一條執行緒：沒有回應的網路磁碟不會拖住其他項目。
-    fn request_info(&mut self, ctx: &egui::Context, path: PathBuf) {
+    fn request_info(&mut self, ctx: &egui::Context, path: PathBuf, is_drive: bool) {
         if !self.querying.insert(path.clone()) {
             return;
         }
         let (tx, rx) = channel();
         let ctx = ctx.clone();
         std::thread::spawn(move || {
-            let info = platform::shell_info(&path);
-            let _ = tx.send((path, info));
+            let shell = platform::shell_info(&path);
+            let disk = is_drive.then(|| {
+                let space = platform::space(&path);
+                Disk {
+                    space,
+                    can_eject: space.is_some() && platform::can_eject(&path),
+                }
+            });
+            let _ = tx.send(Info { path, shell, disk });
             ctx.request_repaint();
         });
         self.infos.push(rx);
@@ -263,9 +332,7 @@ impl Sidebar {
                 ui.weak(t("本機"));
                 for drive in self.drives.clone() {
                     let place = self.places.get(&drive);
-                    let name = place
-                        .and_then(|p| p.name.clone())
-                        .unwrap_or_else(|| drive.display().to_string());
+                    let name = self.drive_name(&drive);
                     let icon = place
                         .and_then(|p| p.icon.clone())
                         .or_else(|| icons.folder(ui.ctx()));
@@ -306,6 +373,8 @@ impl Sidebar {
                 depth: 0,
                 expanded: None,
                 faded: false,
+                disk: Disk::default(),
+                ejecting: false,
             };
             let mut extra = None;
             let out = show_row(ui, "quick", row, current, zones, |ui| {
@@ -359,6 +428,8 @@ impl Sidebar {
                 depth: 0,
                 expanded: None,
                 faded: false,
+                disk: Disk::default(),
+                ejecting: false,
             };
             let out = show_row(ui, "favorite", row, current, zones, |ui| {
                 if i > 0 && ui.button(t("上移")).clicked() {
@@ -405,6 +476,11 @@ impl Sidebar {
             .get(path)
             .and_then(|n| n.children.as_ref())
             .is_some_and(|c| c.iter().all(|f| f.hidden && !show_hidden));
+        // 樹裡的一般資料夾也可能同時是最愛，只有磁碟才有容量
+        let disk = match depth {
+            0 => self.places.get(path).map(|p| p.disk).unwrap_or_default(),
+            _ => Disk::default(),
+        };
         let row = Row {
             path,
             name,
@@ -412,6 +488,8 @@ impl Sidebar {
             depth,
             expanded: (!childless).then_some(expanded),
             faded,
+            disk,
+            ejecting: self.ejecting.contains(path),
         };
         let mut add_favorite = false;
         let out = show_row(ui, "tree", row, current, zones, |ui| {
@@ -448,7 +526,11 @@ impl Sidebar {
             node.children = Some(children);
             node.loading = None;
         }
-        if node.loading.is_none() && node.loaded_at.is_none_or(|t| t.elapsed() >= REFRESH) {
+        let ejecting = self.ejecting.iter().any(|d| path.starts_with(d));
+        if !ejecting
+            && node.loading.is_none()
+            && node.loaded_at.is_none_or(|t| t.elapsed() >= REFRESH)
+        {
             node.loading = Some(fs::load_folders(path.to_path_buf(), ctx));
             node.loaded_at = Some(Instant::now());
         }
@@ -531,9 +613,12 @@ fn show_row(
 ) -> Response {
     let mut out = Response::default();
     let width = ui.available_width();
-    let (rect, _) = ui.allocate_exact_size(vec2(width, ROW_HEIGHT), Sense::hover());
+    let height = ROW_HEIGHT + row.disk.space.map_or(0.0, |_| SPACE_HEIGHT);
+    let (full, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
+    // 箭頭、圖示與名稱所在的那一行
+    let rect = Rect::from_min_size(full.min, vec2(width, ROW_HEIGHT));
     let id = ui.scope_id().with((section, row.path));
-    let response = ui.interact(rect, id, Sense::click());
+    let response = ui.interact(full, id, Sense::click());
     let arrow_rect = Rect::from_min_size(
         pos2(rect.min.x + row.depth as f32 * INDENT, rect.min.y),
         vec2(16.0, ROW_HEIGHT),
@@ -543,22 +628,35 @@ fn show_row(
         .expanded
         .map(|_| ui.interact(arrow_rect, id.with("arrow"), Sense::click()));
 
-    let visible = rect.intersect(ui.clip_rect());
+    let eject_rect = (row.disk.can_eject || row.ejecting).then(|| {
+        let center = pos2(rect.max.x - 13.0, rect.center().y);
+        Rect::from_center_size(center, vec2(20.0, 20.0))
+    });
+    let eject_response = eject_rect
+        .filter(|_| !row.ejecting)
+        .map(|r| ui.interact(r, id.with("eject"), Sense::click()));
+
+    let visible = full.intersect(ui.clip_rect());
     if visible.is_positive() {
         zones.push(Zone::folder(visible, row.path.to_path_buf()));
     }
 
-    if ui.is_rect_visible(rect) {
+    if ui.is_rect_visible(full) {
         let visuals = ui.visuals();
         let fill = if current == Some(row.path) {
             Some(visuals.selection.bg_fill)
-        } else if response.hovered() || arrow_response.as_ref().is_some_and(|r| r.hovered()) {
+        } else if response.hovered()
+            || [&arrow_response, &eject_response]
+                .into_iter()
+                .flatten()
+                .any(|r| r.hovered())
+        {
             Some(visuals.widgets.hovered.weak_bg_fill)
         } else {
             None
         };
         if let Some(fill) = fill {
-            ui.painter().rect_filled(rect, CornerRadius::same(5), fill);
+            ui.painter().rect_filled(full, CornerRadius::same(5), fill);
         }
         if let Some(expanded) = row.expanded {
             arrow(ui, arrow_rect.center(), expanded);
@@ -576,19 +674,51 @@ fn show_row(
         } else {
             ui.visuals().text_color()
         };
+        let right = eject_rect.map_or(rect.max.x, |r| r.min.x);
         let galley = egui::WidgetText::from(row.name).into_galley(
             ui,
             Some(egui::TextWrapMode::Truncate),
-            (rect.max.x - x - 4.0).max(0.0),
+            (right - x - 4.0).max(0.0),
             TextStyle::Body,
         );
         let y = rect.center().y - galley.size().y / 2.0;
         ui.painter().galley(pos2(x, y), galley, color);
+        if let Some(space) = row.disk.space {
+            let area = Rect::from_min_max(pos2(x, rect.max.y - 2.0), full.max);
+            paint_space(ui, area, space);
+        }
+        if let Some(eject_rect) = eject_rect {
+            if row.ejecting {
+                egui::Spinner::new().paint_at(ui, eject_rect.shrink(3.0));
+            } else {
+                let hovered = eject_response.as_ref().is_some_and(|r| r.hovered());
+                let visuals = ui.visuals();
+                let color = if hovered {
+                    ui.painter().rect_filled(
+                        eject_rect,
+                        CornerRadius::same(4),
+                        visuals.widgets.active.weak_bg_fill,
+                    );
+                    visuals.strong_text_color()
+                } else {
+                    visuals.weak_text_color()
+                };
+                theme::paint_icon(ui, theme::Icon::Eject, eject_rect.center(), 14.0, color);
+            }
+        }
     }
+    let eject_clicked = eject_response.is_some_and(|response| {
+        response.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), t("退出"))
+        });
+        response.on_hover_text(t("退出")).clicked()
+    });
 
     let new_tab =
         response.middle_clicked() || (response.clicked() && ui.input(|i| i.modifiers.command));
-    if arrow_response.is_some_and(|r| r.clicked()) {
+    if eject_clicked {
+        out.action = Some(Action::Eject(row.path.to_path_buf()));
+    } else if arrow_response.is_some_and(|r| r.clicked()) {
         out.toggle = true;
     } else if new_tab {
         out.action = Some(Action::OpenInNewTab(row.path.to_path_buf()));
@@ -598,23 +728,66 @@ fn show_row(
         out.action = Some(Action::Navigate(row.path.to_path_buf()));
     }
     let path = row.path.to_path_buf();
-    response
-        .on_hover_text(path.display().to_string())
-        .context_menu(|ui| {
-            if ui
-                .add(egui::Button::new(t("在新頁籤開啟")).shortcut_text(format!(
-                    "{}{}",
-                    platform::COMMAND_PREFIX,
-                    t("點擊")
-                )))
+    let mut hint = path.display().to_string();
+    if let Some(space) = row.disk.space {
+        hint = format!("{hint}\n{}", format_space(space));
+    }
+    response.on_hover_text(hint).context_menu(|ui| {
+        if ui
+            .add(egui::Button::new(t("在新頁籤開啟")).shortcut_text(format!(
+                "{}{}",
+                platform::COMMAND_PREFIX,
+                t("點擊")
+            )))
+            .clicked()
+        {
+            out.action = Some(Action::OpenInNewTab(path.clone()));
+            ui.close();
+        }
+        menu(ui);
+        if row.disk.can_eject
+            && ui
+                .add_enabled(!row.ejecting, egui::Button::new(t("退出")))
                 .clicked()
-            {
-                out.action = Some(Action::OpenInNewTab(path.clone()));
-                ui.close();
-            }
-            menu(ui);
-        });
+        {
+            out.action = Some(Action::Eject(path.clone()));
+            ui.close();
+        }
+    });
     out
+}
+
+/// 剩餘空間的文字與用量橫條。
+fn paint_space(ui: &Ui, area: Rect, space: Space) {
+    let galley = egui::WidgetText::from(egui::RichText::new(format_space(space)).small())
+        .into_galley(
+            ui,
+            Some(egui::TextWrapMode::Truncate),
+            (area.width() - 4.0).max(0.0),
+            TextStyle::Small,
+        );
+    let visuals = ui.visuals();
+    ui.painter()
+        .galley(area.min, galley, visuals.weak_text_color());
+    let bar = Rect::from_min_max(
+        pos2(area.min.x, area.max.y - 6.0),
+        pos2(area.max.x - 6.0, area.max.y - 3.0),
+    );
+    if !bar.is_positive() {
+        return;
+    }
+    let free = (space.free as f32 / space.total as f32).clamp(0.0, 1.0);
+    let color = if free < LOW_SPACE {
+        visuals.error_fg_color
+    } else {
+        visuals.hyperlink_color
+    };
+    let round = CornerRadius::same(1);
+    let track = visuals.weak_text_color().gamma_multiply(0.3);
+    ui.painter().rect_filled(bar, round, track);
+    let mut used = bar;
+    used.set_width(bar.width() * (1.0 - free));
+    ui.painter().rect_filled(used, round, color);
 }
 
 #[cfg(test)]

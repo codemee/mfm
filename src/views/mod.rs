@@ -18,6 +18,8 @@ pub enum Action {
     /// 作用中頁籤切換到這個資料夾。
     Navigate(PathBuf),
     AddFavorite(PathBuf),
+    /// 退出 USB 磁碟。
+    Eject(PathBuf),
     /// 顯示某個資料夾的系統右鍵功能表（快速存取的釘選等）。
     SystemMenu(PathBuf),
     TogglePreview,

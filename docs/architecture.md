@@ -114,6 +114,7 @@ build.rs            Windows 內嵌圖示，macOS 內嵌 Info.plist
 |---|---|---|
 | 列目錄、查磁碟與顯示名稱 | 各自的背景執行緒 | 沒有回應的網路磁碟不能卡住介面 |
 | 搜尋子資料夾 | 背景執行緒，每 0.15 秒送出找到的項目；換條件時取消舊的 | 先找到的先顯示，大型資料夾不會卡住介面 |
+| 查剩餘空間、退出磁碟 | 各自的背景執行緒；退出期間側邊欄不讀取那個磁碟 | 寫完資料才會退出，可能要等很久 |
 | 右鍵功能表 | 專屬 STA 執行緒與隱藏視窗 | 功能表是 modal 迴圈，第三方擴充也可能卡住 |
 | 複製、移動、刪除、重新命名 | 各自的執行緒跑 `IFileOperation` | 使用系統進度框、衝突處理與資源回收筒 |
 | 拖出檔案 | 主執行緒的訊息迴圈 | `SHDoDragDrop` 必須在視窗執行緒，且不能在 egui 繪製途中 |
@@ -146,6 +147,8 @@ build.rs            Windows 內嵌圖示，macOS 內嵌 Info.plist
   - 原本的預設動作記在 `MfmPrevious`，還原時放回去。
   - 啟動時只在登記的執行檔已經不存在時才更新位置，執行另一份 mfm 不會改掉設定。
 - **`Win+E`**（`win_e.rs`）：較新的 Windows 11（在組建 26300 確認）按下 `Win+E` 時直接開檔案總管，不執行上面的機碼。mfm 開著而且設定開啟時，用低階鍵盤掛鉤攔下這組按鍵。掛鉤在專用的執行緒，介面忙碌時才不會拖慢全系統的鍵盤；攔下後送出一個登記成快速鍵的無作用按鍵：收到快速鍵的程式才能把視窗帶到最前面，放開 Win 時也不會打開開始功能表。winit 登記的鍵盤原始輸入會讓 mfm 在最前面時掛鉤失效，所以取消登記。
+- **退出 USB 磁碟**（`eject.rs`）：由磁碟代號找到實體磁碟，再對它所屬的 USB 裝置呼叫 `CM_Request_Device_EjectW`，和工作列的「安全地移除硬體」相同。記憶卡（內建插槽或多槽讀卡機）只退出媒體，讀卡機留著：鎖定、卸載後送出 `IOCTL_STORAGE_EJECT_MEDIA`。
+- **磁碟要退出時放開它**（`removal.rs`）：監看資料夾會一直開著它，磁碟因此無法退出。監看 USB 磁碟時用 `RegisterDeviceNotification` 登記，系統詢問能不能退出時停止監看，從其他視窗、檔案總管或工作列退出時也有效。沒有退成時，2 秒內沒有再試才恢復監看。
 - **交給已開啟的視窗**（`handoff.rs`）：帶資料夾或 `--show` 啟動時，依視窗屬性由上到下找 mfm 的主視窗，用 `WM_COPYDATA` 送出路徑後結束。啟動期間握著一個 mutex，同時開好幾個資料夾時才不會各開一個視窗。還原視窗用的 `--window` 不轉交。
 
 ## macOS 整合要點
@@ -161,6 +164,7 @@ build.rs            Windows 內嵌圖示，macOS 內嵌 Info.plist
 | `hook.rs` | 主視窗的事件掛鉤 |
 | `folder_handler.rs`、`open_event.rs` | 「在 Finder 中顯示」改用 mfm，以及接收系統傳來的資料夾與檔案 |
 | `title_bar.rs` | 工具列兼任標題列 |
+| `eject.rs` | 剩餘空間與退出磁碟 |
 | `icons.rs`、`thumbnail.rs`、`places.rs`、`text.rs` | 圖示、縮圖、磁碟與側邊欄、舊編碼文字 |
 
 - **檔案操作**：用 `copyfile` 複製（APFS 上直接 clone）。先寫到 `.mfm-*.partial` 暫存檔，完成後用 `renamex_np` 的 `RENAME_EXCL` 改名，目標已存在就失敗，不會覆蓋。
@@ -173,6 +177,7 @@ build.rs            Windows 內嵌圖示，macOS 內嵌 Info.plist
 - **拖放**：蓋一層透明視圖接收拖放，`hitTest:` 回傳 nil 讓滑鼠事件穿過去。拖曳會吃掉放開滑鼠的事件，結束後要補送給 egui。mfm 作為來源時不刪除檔案，搬移由放下的一方完成。
 - **標題列**：做法與 [FEditor](https://github.com/codemee/feditor/blob/main/docs/macos-titlebar.md) 相同。系統標題列設成透明，掛一條空的 `NSToolbar`（`unifiedCompact`），紅黃綠按鈕由系統置中在離上緣 20 點處，工具列的上下內縮據此計算，左邊留 78 點。全螢幕時收回留白並拿掉 `NSToolbar`，否則它會滑出來蓋住工具列。雙擊讀取 `AppleActionOnDoubleClick`；「填滿」沒有公開的 API，當成縮放。
 - **縮圖**：`QLThumbnailGenerator` 只要求內容縮圖，失敗時改用檔案圖示，並把錯誤代碼寫到 stderr。
+- **剩餘空間與退出磁碟**：剩餘空間和 Finder 相同，包含系統可以自動清掉的部分。退出用 `NSFileManager` 的 `unmountVolumeAtURL`，連同其他分割區。
 - **同一磁碟**：比較裝置編號；查不到時當成不同磁碟，也就是複製。
 - **系統資料夾名稱**：執行檔內嵌的 `Info.plist` 設定 `CFBundleAllowMixedLocalizations`，「下載項目」等名稱才會依系統語言顯示。
 
@@ -201,6 +206,7 @@ build.rs            Windows 內嵌圖示，macOS 內嵌 Info.plist
 | `desktop_entry.rs` | 應用程式選單的項目與圖示、預設的資料夾程式 |
 | `handoff.rs` | 把資料夾交給已開啟的視窗 |
 | `places.rs` | 磁碟與常用資料夾 |
+| `eject.rs` | 退出 USB 磁碟 |
 | `xdg.rs` | freedesktop.org 的檔案類型、資料夾位置與網址編碼 |
 
 - **檔案操作**：流程和 macOS 相同，改名用 `renameat2` 的 `RENAME_NOREPLACE`。btrfs、XFS 上直接共用區塊，稀疏檔案複製後仍是稀疏的。權限、時間與延伸屬性盡量保留，目標磁碟存不下時略過。
@@ -240,6 +246,7 @@ build.rs            Windows 內嵌圖示，macOS 內嵌 Info.plist
 
 - **圖示**：依圖示主題規格找檔案，先看目前的主題，再看它繼承的主題。主題名稱由 `gsettings` 取得，改變後重新開啟 mfm 才會更新。
 - **系統配色**（`appearance.rs`）：winit 在 Linux 查不到淺色或深色，改向 XDG Desktop Portal 查詢並訂閱變更，沒有回應時改用 `gsettings`。
+- **退出 USB 磁碟**：透過 UDisks2 的 D-Bus 介面，依序卸載所有分割區、鎖上加密的分割區，再切斷電源；多槽讀卡機只退出媒體。UDisks2 標示為系統磁碟的不能退出。
 - **側邊欄**：磁碟來自 `/proc/self/mounts`，只列根目錄、`/media`、`/mnt` 等使用者的磁碟，以及在「檔案」裡連線的網路磁碟（`$XDG_RUNTIME_DIR/gvfs`）；還沒掛載的不列出。快速存取是家目錄、XDG 使用者資料夾，以及「檔案」的書籤。
 - **圖表字型**：先找 DejaVu Sans Mono 與 Noto Sans CJK，沒有時用 `fc-match` 詢問系統。
 - **標題列**：GNOME 在 Wayland 上不替程式畫視窗外框，GTK 程式的按鈕、圓角與陰影也是 GTK 自己畫的。mfm 照同樣的外觀自繪：

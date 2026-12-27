@@ -287,16 +287,27 @@ Press `Ctrl+Shift+F` (`⇧⌘F` on macOS), or ![include subfolders](docs/images/
 |---|---|
 | Quick access | The folders in File Explorer's Quick access or Finder's sidebar; on Linux, the common user folders and the bookmarks in Files |
 | Favorites | Folders you pick |
-| This PC | Drives and the folder tree |
+| This PC | Drives and the folder tree. Each drive shows its free and total space; the bar turns red when less than a tenth is left |
 
 | To | Do this |
 |---|---|
 | Show a folder in the active pane | Click it |
 | Open in a new tab | `Ctrl`+click, middle-click, or the context menu |
 | Expand the folder tree | Click the arrow or double-click |
+| Eject a USB drive | Click the eject button next to the drive, or use the context menu |
 | Collapse or expand Quick access or Favorites | Click the section title |
 | Add a favorite | Drag a folder onto Favorites, press `Ctrl+D`, or use the context menu |
 | Reorder or remove favorites | Right-click the favorite |
+
+When you eject a USB drive:
+
+- It is safe to unplug once the drive disappears from the sidebar. Tabs showing the drive go to your home folder.
+- All partitions on the same USB drive are ejected together.
+- If a program is still using the drive, it is not ejected and a message is shown.
+- Memory cards can be ejected too, and so can disk images (`.dmg`) on macOS.
+- Linux needs UDisks2, which most desktops include. Without it there is no eject button.
+
+The status bar also shows the free space on the current folder's drive, on the right. Narrow panes leave it out.
 
 ## Preview pane
 
