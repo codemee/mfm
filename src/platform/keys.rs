@@ -166,17 +166,27 @@ pub fn pressed(ctx: &egui::Context, shortcut: Shortcut) -> bool {
 }
 
 /// 這一幀在清單上打的字；快捷鍵附帶的字不算。
+///
+/// 要在 [`pressed`] 之前呼叫：它會取走按鍵事件，就分不出文字是哪一組按鍵打的。
 pub fn typed(ctx: &egui::Context) -> String {
     ctx.input(|input| {
-        // `Alt+P` 等組合鍵也會附帶文字，`Ctrl` 的則由 egui 濾掉
-        if input.modifiers.alt || input.modifiers.command {
-            return String::new();
+        // 文字緊接在它的按鍵後面。不能只看 `input.modifiers`：
+        // 快速按放 `Alt+P` 時，這一幀結束前 Alt 已經放開
+        let mut held = input.modifiers;
+        let mut typed = String::new();
+        for event in &input.events {
+            match event {
+                egui::Event::ModifiersChanged(modifiers)
+                | egui::Event::Key {
+                    modifiers,
+                    pressed: true,
+                    ..
+                } => held = *modifiers,
+                egui::Event::Text(text) if !held.alt && !held.command => typed += text,
+                _ => {}
+            }
         }
-        let texts = input.events.iter().filter_map(|event| match event {
-            egui::Event::Text(text) => Some(text.as_str()),
-            _ => None,
-        });
-        texts.collect()
+        typed
     })
 }
 
@@ -306,6 +316,8 @@ mod tests {
                 events: vec![
                     egui::Event::ModifiersChanged(modifiers),
                     egui::Event::Text("p".into()),
+                    // 同一幀裡就放開了
+                    egui::Event::ModifiersChanged(NONE),
                 ],
                 ..Default::default()
             };
