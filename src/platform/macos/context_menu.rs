@@ -113,7 +113,7 @@ impl Handler {
                 }
             }
             Command::Reveal => {
-                NSWorkspace::sharedWorkspace().activateFileViewerSelectingURLs(&urls(&paths));
+                reveal_in_finder(&paths);
             }
             Command::Terminal => {
                 let terminal = NSWorkspace::sharedWorkspace()
@@ -126,7 +126,7 @@ impl Handler {
                 }
             }
             Command::QuickLook => responder::quick_look(&paths, mtm),
-            Command::Info => show_info(&paths),
+            Command::Info => finder_service("Finder/Show Info", &paths, t("無法顯示資訊")),
             Command::Copy => {
                 super::clipboard_set(&paths, false);
             }
@@ -187,15 +187,17 @@ fn choose_application(mtm: MainThreadMarker) -> Option<PathBuf> {
     panel.URLs().firstObject()?.to_file_path()
 }
 
-/// Finder 的「取得資訊」視窗。透過 Finder 提供的服務開啟，不需要自動化權限。
-fn show_info(paths: &[PathBuf]) {
+/// 不用 `activateFileViewerSelectingURLs`，它會交給使用者選的程式，可能就是 mfm 自己。
+pub(super) fn reveal_in_finder(paths: &[PathBuf]) {
+    finder_service("Finder/Reveal", paths, t("無法在 Finder 中顯示"));
+}
+
+/// 使用 Finder 提供的服務，不需要自動化權限。`failed` 是沒有回應時的標題。
+fn finder_service(name: &str, paths: &[PathBuf], failed: &str) {
     let board = NSPasteboard::pasteboardWithUniqueName();
     clipboard::write(&board, paths, false);
-    if !NSPerformService(&NSString::from_str("Finder/Show Info"), Some(&board)) {
-        dialogs::message(
-            t("無法顯示資訊").to_owned(),
-            t("Finder 沒有回應。").to_owned(),
-        );
+    if !NSPerformService(&NSString::from_str(name), Some(&board)) {
+        dialogs::message(failed.to_owned(), t("Finder 沒有回應。").to_owned());
     }
 }
 

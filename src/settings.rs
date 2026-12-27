@@ -264,12 +264,16 @@ fn panel(ui: &mut Ui, prefs: &mut Prefs, problems: &[String]) {
                 t("桌面整合")
             };
             form_row(ui, label, |ui| {
-                let tip = if cfg!(windows) {
+                let tip = if cfg!(target_os = "macos") {
+                    t(
+                        "其他程式的「在 Finder 中顯示」改由 mfm 顯示；直接開啟資料夾仍使用 Finder。取消勾選就還原",
+                    )
+                } else if cfg!(windows) {
                     t("從桌面、其他程式或 Win+E 開啟資料夾時改用 mfm；取消勾選就還原")
                 } else {
                     t("從其他程式開啟資料夾時改用 mfm；取消勾選就還原")
                 };
-                ui.checkbox(on, t("用 mfm 開啟資料夾")).on_hover_text(tip);
+                ui.checkbox(on, folder_default_label()).on_hover_text(tip);
             });
         }
     });
@@ -355,6 +359,15 @@ pub fn show(
     dropdown_open || !clicked_outside
 }
 
+/// macOS 只能接手「在 Finder 中顯示」。
+fn folder_default_label() -> &'static str {
+    if cfg!(target_os = "macos") {
+        t("「在 Finder 中顯示」改用 mfm")
+    } else {
+        t("用 mfm 開啟資料夾")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use eframe::egui::{Event, Modifiers, PointerButton, Pos2, RawInput, Rect, pos2, vec2};
@@ -419,7 +432,7 @@ mod tests {
             let (panel, texts) = painted_with(prefs, &[]);
             let found = texts
                 .iter()
-                .find(|(text, _)| text == t("用 mfm 開啟資料夾"));
+                .find(|(text, _)| text == folder_default_label());
             assert_eq!(found.is_some(), folder_default.is_some());
             assert!(found.is_none_or(|(_, rect)| panel.contains_rect(*rect)));
         }

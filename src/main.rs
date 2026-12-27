@@ -35,6 +35,8 @@ fn main() -> eframe::Result {
     }
     #[cfg(target_os = "linux")]
     platform::take_token();
+    #[cfg(target_os = "macos")]
+    platform::listen_for_folders();
     let launch = launch::Launch::parse(std::env::args_os().skip(1));
     if launch.reuses_window() {
         if platform::hand_off(launch.folder.as_deref()) {

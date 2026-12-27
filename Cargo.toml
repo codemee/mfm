@@ -37,7 +37,7 @@ objc2-app-kit = { version = "0.3", features = ["objc2-uniform-type-identifiers"]
 objc2-core-foundation = "0.3"
 objc2-core-graphics = "0.3"
 objc2-core-services = "0.3"
-objc2-foundation = "0.3"
+objc2-foundation = { version = "0.3", features = ["objc2-core-services"] }
 objc2-quick-look-thumbnailing = "0.3"
 objc2-quick-look-ui = "0.3"
 objc2-uniform-type-identifiers = "0.3"

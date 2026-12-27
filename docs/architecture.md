@@ -159,6 +159,7 @@ build.rs            Windows 內嵌圖示，macOS 內嵌 Info.plist
 | `clipboard.rs`、`dragdrop.rs` | 剪貼簿與拖放 |
 | `context_menu.rs`、`responder.rs` | 右鍵功能表，以及服務、快速查看需要的回應鏈物件 |
 | `hook.rs` | 主視窗的事件掛鉤 |
+| `folder_handler.rs`、`open_event.rs` | 「在 Finder 中顯示」改用 mfm，以及接收系統傳來的資料夾與檔案 |
 | `title_bar.rs` | 工具列兼任標題列 |
 | `icons.rs`、`thumbnail.rs`、`places.rs`、`text.rs` | 圖示、縮圖、磁碟與側邊欄、舊編碼文字 |
 
@@ -167,6 +168,8 @@ build.rs            Windows 內嵌圖示，macOS 內嵌 Info.plist
 - **鍵盤**：剪貼簿只有檔案時 egui 不一定收到 `⌘V`，由 `NSEvent` 的 local monitor 攔截；`Control`＋點擊也在這裡換成右鍵。
 - **服務**：`NSWindow` 不會把服務的查詢傳給下一個回應者，所以 `Responder` 插在 winit 的視圖和視窗之間。
 - **取得資訊**：呼叫 Finder 提供的 `Finder/Show Info` 服務，不需要自動化權限。
+- **「在 Finder 中顯示」**（`folder_handler.rs`）：把全域偏好設定的 `NSFileViewer` 設成 mfm 的識別碼；原本的值存在 mfm 自己的偏好設定，取消時還原。執行中的程式第一次顯示檔案後就一直沿用當時的選擇，所以取消之後仍會收到檔案，由 mfm 轉給 Finder；為此才啟動的 mfm 不開視窗，轉完就結束。系統不接受更換 `public.folder` 的預設程式（`LSSetDefaultRoleHandlerForContentType` 回報 -50）。mfm 自己的「在 Finder 中顯示」使用 `Finder/Reveal` 服務，才不會回到 mfm。
+- **接收資料夾與檔案**（`open_event.rs`）：系統傳來「打開文件」的 Apple 事件，winit 不處理，所以在 `NSApplicationWillFinishLaunchingNotification` 時換上自己的處理方式。`Info.plist` 的 `CFBundleDocumentTypes` 讓資料夾可以拖到 Dock 上的 mfm。Finder 的資料夾右鍵功能表沒有「打開檔案的應用程式」，改用 `NSServices` 在「服務」提供「在 mfm 中打開」。有好幾個 mfm 視窗時，由系統決定交給哪一個。
 - **拖放**：蓋一層透明視圖接收拖放，`hitTest:` 回傳 nil 讓滑鼠事件穿過去。拖曳會吃掉放開滑鼠的事件，結束後要補送給 egui。mfm 作為來源時不刪除檔案，搬移由放下的一方完成。
 - **標題列**：做法與 [FEditor](https://github.com/codemee/feditor/blob/main/docs/macos-titlebar.md) 相同。系統標題列設成透明，掛一條空的 `NSToolbar`（`unifiedCompact`），紅黃綠按鈕由系統置中在離上緣 20 點處，工具列的上下內縮據此計算，左邊留 78 點。全螢幕時收回留白並拿掉 `NSToolbar`，否則它會滑出來蓋住工具列。雙擊讀取 `AppleActionOnDoubleClick`；「填滿」沒有公開的 API，當成縮放。
 - **縮圖**：`QLThumbnailGenerator` 只要求內容縮圖，失敗時改用檔案圖示，並把錯誤代碼寫到 stderr。
