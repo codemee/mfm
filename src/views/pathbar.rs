@@ -168,10 +168,12 @@ fn shortcut_list(ui: &mut Ui) {
                 ("重新命名", &[Rename]),
                 ("新增資料夾", &[NewFolder]),
                 ("全選／取消選取", &[SelectAll]),
+                ("跳到檔案", &[]),
             ] {
                 ui.label(t(action));
                 let mut keys: Vec<String> = shortcuts.iter().map(|&s| hint(s)).collect();
                 match shortcuts {
+                    [] if action == "跳到檔案" => keys.push(t("直接打名稱開頭").to_owned()),
                     [] => keys.push(t("雙擊頁籤").to_owned()),
                     [SelectAll] => keys.push("Esc".to_owned()),
                     _ => {}

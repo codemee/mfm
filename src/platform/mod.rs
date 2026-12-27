@@ -9,7 +9,7 @@ mod ds_store;
 mod keys;
 mod trash;
 mod undo;
-pub use keys::{COMMAND_PREFIX, Shortcut, hint, pressed, tip};
+pub use keys::{COMMAND_PREFIX, Shortcut, hint, pressed, tip, typed};
 pub use trash::{is_trash, restore_target, trash_name, trash_path};
 
 /// 要顯示右鍵功能表的對象。

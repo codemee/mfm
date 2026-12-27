@@ -445,6 +445,8 @@ const ENGLISH: &[(&str, &str)] = &[
     ("刪除／永久刪除", "Delete / delete permanently"),
     ("重新命名", "Rename"),
     ("全選／取消選取", "Select all / none"),
+    ("跳到檔案", "Jump to file"),
+    ("直接打名稱開頭", "Type its first letters"),
     ("篩選…", "Filter…"),
     ("搜尋子資料夾…", "Search subfolders…"),
     ("包含子資料夾", "Include subfolders"),
