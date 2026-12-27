@@ -5,10 +5,10 @@ use std::time::Duration;
 
 use windows::Win32::Devices::DeviceAndDriverInstallation::{
     CM_Get_Child, CM_Get_Parent, CM_Get_Sibling, CM_Request_Device_EjectW, CR_SUCCESS,
-    DIGCF_DEVICEINTERFACE, DIGCF_PRESENT, HDEVINFO, PNP_VETO_TYPE, PNP_VetoWindowsApp,
-    PNP_VetoWindowsService, SP_DEVICE_INTERFACE_DATA, SP_DEVICE_INTERFACE_DETAIL_DATA_W,
-    SP_DEVINFO_DATA, SetupDiDestroyDeviceInfoList, SetupDiEnumDeviceInterfaces,
-    SetupDiGetClassDevsW, SetupDiGetDeviceInterfaceDetailW,
+    DIGCF_DEVICEINTERFACE, DIGCF_PRESENT, HDEVINFO, PNP_VETO_TYPE, PNP_VetoOutstandingOpen,
+    PNP_VetoPendingClose, PNP_VetoWindowsApp, PNP_VetoWindowsService, SP_DEVICE_INTERFACE_DATA,
+    SP_DEVICE_INTERFACE_DETAIL_DATA_W, SP_DEVINFO_DATA, SetupDiDestroyDeviceInfoList,
+    SetupDiEnumDeviceInterfaces, SetupDiGetClassDevsW, SetupDiGetDeviceInterfaceDetailW,
 };
 use windows::Win32::Foundation::{GENERIC_READ, GENERIC_WRITE, HANDLE};
 use windows::Win32::Storage::FileSystem::{
@@ -261,7 +261,7 @@ pub(in crate::platform) fn eject_drive(drive: &Path) -> std::result::Result<(), 
 }
 
 /// 和工作列的「安全地移除硬體」相同。
-pub(super) fn remove_device(device: u32) -> std::result::Result<(), String> {
+fn remove_device(device: u32) -> std::result::Result<(), String> {
     let mut reason = String::new();
     for attempt in 0..RETRIES {
         if attempt > 0 {
@@ -277,9 +277,15 @@ pub(super) fn remove_device(device: u32) -> std::result::Result<(), String> {
         }
         let length = name.iter().position(|&c| c == 0).unwrap_or(name.len());
         let name = String::from_utf16_lossy(&name[..length]);
-        reason = busy();
+        let by_program = [PNP_VetoWindowsApp, PNP_VetoWindowsService].contains(&veto);
+        if by_program || [PNP_VetoOutstandingOpen, PNP_VetoPendingClose].contains(&veto) {
+            reason = busy();
+        } else {
+            let code = format!("{}-{}", result.0, veto.0);
+            reason = fill("Windows 不允許退出這個磁碟（{code}）。", &[("code", code)]);
+        }
         // 其他情況的名稱是裝置代號，看了也沒有幫助
-        if !name.is_empty() && [PNP_VetoWindowsApp, PNP_VetoWindowsService].contains(&veto) {
+        if by_program && !name.is_empty() {
             reason += "\n";
             reason += &fill("使用中的程式：{name}", &[("name", name)]);
         }

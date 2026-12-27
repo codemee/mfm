@@ -379,6 +379,10 @@ const ENGLISH: &[(&str, &str)] = &[
     ),
     ("使用中的程式：{name}", "In use by: {name}"),
     (
+        "Windows 不允許退出這個磁碟（{code}）。",
+        "Windows does not allow this disk to be ejected ({code}).",
+    ),
+    (
         "找不到這個磁碟，可能已經退出。",
         "This disk was not found. It may already have been ejected.",
     ),

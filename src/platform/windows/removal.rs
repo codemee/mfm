@@ -248,6 +248,9 @@ mod tests {
     use std::time::Instant;
 
     use notify::RecursiveMode;
+    use windows::Win32::Devices::DeviceAndDriverInstallation::{
+        CM_Query_And_Remove_SubTreeW, CM_REMOVE_NO_RESTART, CR_SUCCESS, PNP_VETO_TYPE,
+    };
     use windows::Win32::Foundation::LRESULT;
     use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
     use windows::Win32::UI::WindowsAndMessaging::{
@@ -306,6 +309,27 @@ mod tests {
         let mut watcher = notify::recommended_watcher(|_| {}).unwrap();
         watcher.watch(folder, RecursiveMode::NonRecursive).unwrap();
         Arc::new(Mutex::new(Some(watcher)))
+    }
+
+    /// 虛擬硬碟不是可以退出的裝置，改用移除；系統詢問各個程式的方式相同。
+    fn remove(device: u32) -> Result<(), String> {
+        let mut veto = PNP_VETO_TYPE::default();
+        let mut name = [0u16; 260];
+        let result = unsafe {
+            CM_Query_And_Remove_SubTreeW(
+                device,
+                Some(&mut veto),
+                Some(&mut name),
+                CM_REMOVE_NO_RESTART,
+            )
+        };
+        if result == CR_SUCCESS {
+            return Ok(());
+        }
+        Err(format!(
+            "{result:?} {veto:?} {}",
+            String::from_utf16_lossy(&name)
+        ))
     }
 
     /// 用虛擬硬碟代替 USB 磁碟。需要系統管理員權限，只在 CI 執行。
@@ -367,7 +391,7 @@ mod tests {
         let slot = watcher(&root);
         track(LETTER, &root, &slot, dirty.clone());
         register(window, LETTER);
-        let removed = pump(|| eject::remove_device(eject::find_disk(LETTER).unwrap()));
+        let removed = pump(|| remove(eject::find_disk(LETTER).unwrap()));
         assert_eq!(removed, Ok(()));
         assert!(lock(&slot).is_none());
         assert!(!root.exists());
