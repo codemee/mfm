@@ -87,6 +87,9 @@ fn decide(sources: &[PathBuf], folder: &Path, keys: Keys) -> Option<Effect> {
     if sources.is_empty() || sources.iter().any(|s| folder.starts_with(s)) {
         return None;
     }
+    if platform::is_trash(folder) {
+        return Some(Effect::Move);
+    }
     let moving = match (keys.ctrl, keys.shift) {
         (true, true) => return None,
         (true, false) => false,
@@ -234,6 +237,15 @@ mod tests {
         // 搬到原處不允許，複製到原處（產生副本）可以
         assert_eq!(decide(&folder, Path::new("root"), SHIFT), None);
         assert_eq!(decide(&folder, Path::new("root"), CTRL), Some(Effect::Copy));
+    }
+
+    #[test]
+    fn dropping_on_the_trash_always_moves() {
+        for keys in [NONE, CTRL, SHIFT] {
+            let effect = decide(&[path("root/a")], platform::trash_path(), keys);
+            assert_eq!(effect, Some(Effect::Move));
+        }
+        assert_eq!(decide(&[], platform::trash_path(), NONE), None);
     }
 
     #[test]

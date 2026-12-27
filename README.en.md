@@ -455,6 +455,24 @@ Finder's menu cannot be embedded in other programs, so mfm provides similar entr
 - Permanent deletion cannot be undone. On Windows, a file you chose to replace cannot be brought back either.
 - Only operations done in mfm can be undone, and only until mfm is closed. Commands that other programs add to the context menu are not included.
 
+### Recycle Bin
+
+"Recycle Bin" at the bottom of the sidebar ("Trash" on macOS and Linux) lists deleted items from all disks, with their original location and the date they were deleted.
+
+| To | Do this |
+|---|---|
+| Restore | Select items and click "Restore" above the list, or use the context menu |
+| Delete permanently | Select items and click "Delete permanently…" or press `Delete` (`⌘⌫` on macOS) |
+| Empty | Click "Empty", or right-click the Recycle Bin in the sidebar |
+| Delete files | Drag them onto the Recycle Bin in the sidebar |
+
+- mfm asks before deleting permanently and before emptying.
+- After restoring, `Ctrl+Z` puts the items back in the Recycle Bin.
+- An item with the same name at the original location is never overwritten silently: Windows lists the items that could not be restored; macOS and Linux ask.
+- Files can be previewed, but must be restored before you can open them.
+- **macOS**: programs cannot read the Trash by default. Before first use, add mfm in System Settings → Privacy & Security → Full Disk Access, then open mfm again.
+- **macOS**: items whose original location was not recorded are shown as "Unknown" and are restored to the desktop.
+
 ### Drag and drop
 
 Drop onto another pane, a folder, a tab, the path bar or the sidebar, or drag to and from File Explorer, Finder, Linux Files and other programs. Pause over a tab while dragging to switch to it, then drop into a folder inside.

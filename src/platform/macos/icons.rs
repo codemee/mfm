@@ -4,7 +4,10 @@ use std::path::Path;
 
 use objc2::Message;
 use objc2::rc::{Retained, autoreleasepool};
-use objc2_app_kit::{NSCompositingOperation, NSGraphicsContext, NSImage, NSWorkspace};
+use objc2_app_kit::{
+    NSCompositingOperation, NSGraphicsContext, NSImage, NSImageNameTrashEmpty,
+    NSImageNameTrashFull, NSWorkspace,
+};
 use objc2_core_foundation::{CFRetained, CGPoint, CGRect, CGSize};
 use objc2_core_graphics::{
     CGBitmapContextCreate, CGColorSpace, CGContext, CGImage, CGImageAlphaInfo, kCGColorSpaceSRGB,
@@ -113,6 +116,21 @@ pub fn shell_info(path: &Path) -> Option<(String, Option<Pixels>)> {
     })
 }
 
+/// 垃圾桶的圖示。
+pub fn trash_icon(full: bool) -> Option<Pixels> {
+    autoreleasepool(|_| {
+        // SAFETY: 系統提供的常數
+        let name = unsafe {
+            if full {
+                NSImageNameTrashFull
+            } else {
+                NSImageNameTrashEmpty
+            }
+        };
+        image_pixels(&*NSImage::imageNamed(name)?, ICON).map(unmultiply)
+    })
+}
+
 /// 項目自己的大圖示。
 pub(super) fn large_icon(path: &Path, size: usize) -> Option<Pixels> {
     let text = NSString::from_str(path.to_str()?);
@@ -142,6 +160,9 @@ mod tests {
         assert!(visible(&file_icon(Path::new("沒有副檔名"), false).unwrap()));
         let folder = file_icon(Path::new("folder"), true).unwrap();
         assert!(visible(&folder));
+        for full in [false, true] {
+            assert!(visible(&trash_icon(full).unwrap()));
+        }
         assert_ne!(folder, file_icon(Path::new("a.txt"), false).unwrap());
     }
 

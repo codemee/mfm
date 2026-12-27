@@ -10,6 +10,7 @@ mod hook;
 mod icons;
 mod pidl;
 mod quickaccess;
+mod recyclebin;
 mod thumbnail;
 mod win_e;
 mod winicon;
@@ -34,13 +35,14 @@ pub use clipboard::{
 };
 pub use context_menu::ContextMenu;
 pub use dragdrop::start_drag;
-pub use fileops::{delete, rename, transfer, undo};
+pub use fileops::{delete, empty_trash, purge, rename, restore, transfer, undo};
 pub use folder_handler::{opens_folders, set_opens_folders, update_folder_handler};
 pub use frame::{max_button_hovered, set_max_button};
 pub use handoff::{hand_off, take_folders};
 pub use hook::take_paste_request;
 pub use icons::{drives, file_icon, shell_info};
 pub use quickaccess::quick_access;
+pub use recyclebin::{trash_folders, trash_has_items, trash_icon, trash_items};
 pub use thumbnail::{content_thumbnail, decode_ansi, is_online_only, large_icon, thumbnail};
 pub use winicon::apply_once as apply_window_icon;
 
