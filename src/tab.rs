@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::fs::{self, Entry, Listing, SortKey};
 use crate::i18n::t;
+use crate::platform;
 use crate::search::{self, Message, Query, Recheck, Words};
 use crate::views::marquee::Marquee;
 
@@ -135,6 +136,16 @@ impl TabColor {
     }
 }
 
+/// 頁籤與路徑列上的名稱；磁碟根目錄沒有名稱，顯示整個路徑。
+pub fn display_name(path: &Path) -> String {
+    if platform::is_trash(path) {
+        return platform::trash_name().to_owned();
+    }
+    path.file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| path.display().to_string())
+}
+
 #[derive(Serialize, Deserialize)]
 pub struct Tab {
     pub path: PathBuf,
@@ -250,10 +261,22 @@ impl Tab {
     }
 
     pub fn title(&self) -> String {
-        self.path
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_else(|| self.path.display().to_string())
+        display_name(&self.path)
+    }
+
+    /// 這個頁籤顯示的是資源回收筒，不是真正的資料夾。
+    pub fn is_trash(&self) -> bool {
+        platform::is_trash(&self.path)
+    }
+
+    /// 路徑列改成文字輸入。
+    pub fn edit_path(&mut self) {
+        self.path_edit = Some(if self.is_trash() {
+            platform::trash_name().to_owned()
+        } else {
+            self.path.display().to_string()
+        });
+        self.focus_path_edit = true;
     }
 
     pub fn is_loading(&self) -> bool {
@@ -328,6 +351,9 @@ impl Tab {
 
     /// 開始重新命名游標所在（且已選取）的項目。
     pub fn start_rename(&mut self) {
+        if self.is_trash() {
+            return;
+        }
         let target = self
             .cursor
             .as_ref()
@@ -403,7 +429,8 @@ impl Tab {
         if self.deep && matches!(self.pending, Some((_, true))) {
             self.filter = None;
         }
-        self.deep &= self.filter.is_some();
+        // 資源回收筒裡的資料夾不能瀏覽，也就不能搜尋
+        self.deep &= self.filter.is_some() && !self.is_trash();
         let words = self.words();
         if !self.deep || words.is_empty() {
             self.search_due = None;
@@ -620,6 +647,9 @@ impl Tab {
     }
 
     pub fn go_up(&mut self) {
+        if self.is_trash() {
+            return;
+        }
         if let Some(parent) = self.path.parent().map(Path::to_path_buf) {
             let from = self.path.clone();
             self.navigate(parent);
@@ -808,6 +838,7 @@ mod tests {
                 size: 0,
                 modified: None,
                 hidden: false,
+                trashed: None,
             })
             .collect();
         tab

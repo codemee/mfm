@@ -35,9 +35,10 @@ pub use clipboard::{
 pub use context_menu::ContextMenu;
 pub use dragdrop::start_drag;
 pub(super) use fileops::{trash, untrashed, with_pool};
+pub use fileops::{trash_folders, trash_has_items, trash_items, trash_permission_url};
 pub use folder_handler::{opens_folders, set_opens_folders};
 pub use hook::take_paste_request;
-pub use icons::{file_icon, shell_info};
+pub use icons::{file_icon, shell_info, trash_icon};
 pub use open_event::{listen as listen_for_folders, take_folders};
 pub use places::{drives, quick_access};
 pub use text::decode_ansi;

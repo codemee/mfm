@@ -1,4 +1,4 @@
-//! 移到垃圾桶，依照 freedesktop.org 的 Trash 規格，和 GNOME、KDE 等檔案管理員共用。
+//! 移到垃圾桶與列出內容，依照 freedesktop.org 的 Trash 規格，和 GNOME、KDE 等檔案管理員共用。
 //!
 //! 和家目錄同一個磁碟的項目放在 `~/.local/share/Trash`，其他磁碟放在各自最上層的
 //! `.Trash/使用者編號` 或 `.Trash-使用者編號`，不會跨磁碟搬動內容。
@@ -7,15 +7,25 @@ use std::ffi::OsString;
 use std::fs::{self, DirBuilder, OpenOptions};
 use std::io::{Error, ErrorKind, Result, Write};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
+use std::sync::mpsc::channel;
+use std::time::{Duration, Instant, SystemTime};
 
 use super::copy::rename_exclusive;
-use super::xdg::encode;
+use super::places::mount_points;
+use super::xdg::{encode, uri_path};
+use crate::platform::trash::Trashed;
+
+/// 沒有回應的網路磁碟最多等多久。
+const VOLUME_TIMEOUT: Duration = Duration::from_secs(2);
+
+fn home_trash() -> Option<PathBuf> {
+    directories::BaseDirs::new().map(|dirs| dirs.data_dir().join("Trash"))
+}
 
 /// 移到垃圾桶，回傳在垃圾桶裡的位置；磁碟沒有垃圾桶時錯誤種類為 `Unsupported`。
 pub fn trash(path: &Path) -> Result<PathBuf> {
-    let home = directories::BaseDirs::new().map(|dirs| dirs.data_dir().join("Trash"));
-    trash_with(path, home.as_deref())
+    trash_with(path, home_trash().as_deref())
 }
 
 fn trash_with(path: &Path, home: Option<&Path>) -> Result<PathBuf> {
@@ -44,6 +54,118 @@ fn trash_with(path: &Path, home: Option<&Path>) -> Result<PathBuf> {
     let bin = volume_trash(top).ok_or(ErrorKind::Unsupported)?;
     let relative = path.strip_prefix(top).unwrap_or(&path);
     put(&path, relative, &bin)
+}
+
+/// 現有的垃圾桶，以及其他磁碟的垃圾桶所在的最上層資料夾。
+fn bins() -> Vec<(PathBuf, Option<PathBuf>)> {
+    let mut bins: Vec<_> = home_trash().map(|bin| (bin, None)).into_iter().collect();
+    // 每個磁碟各用一條執行緒查，沒有回應的不會拖住其他磁碟
+    let (tx, rx) = channel();
+    for top in mount_points() {
+        let tx = tx.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send((existing_trash(&top), top));
+        });
+    }
+    drop(tx);
+    let deadline = Instant::now() + VOLUME_TIMEOUT;
+    let mut others = Vec::new();
+    while let Ok((found, top)) = rx.recv_timeout(deadline - Instant::now().min(deadline)) {
+        others.extend(found.into_iter().map(|bin| (bin, Some(top.clone()))));
+    }
+    // 回答的先後不一定，排序後清單才穩定
+    others.sort_unstable();
+    bins.extend(others);
+    bins
+}
+
+/// 磁碟上已經有的、自己的垃圾桶。
+fn existing_trash(top: &Path) -> Vec<PathBuf> {
+    // SAFETY: 沒有參數，一定成功
+    let user = unsafe { libc::getuid() };
+    let shared = top.join(".Trash").join(user.to_string());
+    [shared, top.join(format!(".Trash-{user}"))]
+        .into_iter()
+        .filter(|bin| {
+            bin.symlink_metadata()
+                .is_ok_and(|m| m.is_dir() && m.uid() == user)
+        })
+        .collect()
+}
+
+/// 內容有變動時要重讀的資料夾。
+pub fn trash_folders() -> Vec<PathBuf> {
+    bins().iter().map(|(bin, _)| bin.join("files")).collect()
+}
+
+/// 所有磁碟的垃圾桶裡的項目。
+pub fn trash_items() -> std::result::Result<Vec<Trashed>, String> {
+    let mut items = Vec::new();
+    for (bin, top) in bins() {
+        match list(&bin, top.as_deref()) {
+            Ok(found) => items.extend(found),
+            // 其他磁碟讀不到時，仍然列出其餘的項目
+            Err(error) if top.is_none() => return Err(error.to_string()),
+            Err(_) => {}
+        }
+    }
+    Ok(items)
+}
+
+pub fn trash_has_items() -> bool {
+    trash_folders()
+        .iter()
+        .any(|folder| fs::read_dir(folder).is_ok_and(|mut items| items.next().is_some()))
+}
+
+fn list(bin: &Path, top: Option<&Path>) -> Result<Vec<Trashed>> {
+    let items = match fs::read_dir(bin.join("files")) {
+        Ok(items) => items,
+        // 從來沒有丟過東西
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(e),
+    };
+    let mut found = Vec::new();
+    for item in items {
+        let file = item?.file_name();
+        let mut info = file.clone();
+        info.push(".trashinfo");
+        let info = fs::read(bin.join("info").join(info)).unwrap_or_default();
+        let (from, deleted) = parse_info(&String::from_utf8_lossy(&info), top);
+        let name = from.as_deref().and_then(Path::file_name).unwrap_or(&file);
+        found.push(Trashed {
+            name: name.to_string_lossy().into_owned(),
+            bin: bin.join("files").join(&file),
+            from,
+            deleted,
+        });
+    }
+    Ok(found)
+}
+
+/// 讀出原本的位置與刪除時間。`top` 是其他磁碟的最上層，那裡的路徑以它為準。
+fn parse_info(text: &str, top: Option<&Path>) -> (Option<PathBuf>, Option<SystemTime>) {
+    let value = |key: &str| {
+        let mut lines = text.lines();
+        lines.find_map(|line| line.strip_prefix(key)?.strip_prefix('='))
+    };
+    let from = value("Path").and_then(|path| {
+        let path = uri_path(&format!("file:///{path}"))?;
+        let path: PathBuf = path.components().collect();
+        let path = match top {
+            Some(top) if !path.starts_with(top) => top.join(path.strip_prefix("/").ok()?),
+            _ => path,
+        };
+        // 隨身碟上的紀錄可能是別人寫的，不能指到磁碟外面
+        let inside = !path.components().any(|c| c == Component::ParentDir);
+        (inside && path.file_name().is_some()).then_some(path)
+    });
+    let deleted = value("DeletionDate").and_then(|date| {
+        let date = chrono::NaiveDateTime::parse_from_str(date.trim(), "%Y-%m-%dT%H:%M:%S").ok()?;
+        let date = date.and_local_timezone(chrono::Local).earliest()?;
+        Some(date.into())
+    });
+    (from, deleted)
 }
 
 /// 建立垃圾桶裡的兩個資料夾，只有自己能讀。
@@ -206,6 +328,54 @@ mod tests {
         assert!(lines[2].starts_with("DeletionDate=20") && lines[2].len() == 32);
         assert_eq!(bin.metadata().unwrap().mode() & 0o777, 0o700);
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn lists_names_and_origins() {
+        let dir = sandbox("list");
+        let bin = dir.join("Trash");
+        assert!(list(&bin, None).unwrap().is_empty());
+        let file = dir.join("work/中 文%.txt");
+        for text in ["1", "2"] {
+            fs::write(&file, text).unwrap();
+            trash_with(&file, Some(&bin)).unwrap();
+        }
+        // 沒有紀錄的項目也要列出，才清得掉
+        fs::write(bin.join("files/orphan"), "").unwrap();
+        let mut items = list(&bin, None).unwrap();
+        items.sort_by(|a, b| a.bin.cmp(&b.bin));
+        let known: Vec<_> = items.iter().filter(|i| i.from.is_some()).collect();
+        assert_eq!((items.len(), known.len()), (3, 2));
+        for item in known {
+            assert_eq!(item.name, "中 文%.txt");
+            assert_eq!(item.from.as_ref(), Some(&file));
+            let age = item.deleted.unwrap().elapsed().unwrap_or_default();
+            assert!(age < Duration::from_secs(60));
+        }
+        assert!(items.iter().any(|i| i.name == "orphan"));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn origins_stay_on_their_own_volume() {
+        let origin = |path: &str, top: Option<&str>| {
+            parse_info(
+                &format!("[Trash Info]\nPath={path}\nDeletionDate=x\n"),
+                top.map(Path::new),
+            )
+            .0
+        };
+        let usb = Some("/media/usb");
+        let expected = Some(PathBuf::from("/media/usb/a b/c.txt"));
+        assert_eq!(origin("a%20b/c.txt", usb), expected);
+        assert_eq!(origin("/media/usb/a%20b/c.txt", usb), expected);
+        assert_eq!(
+            origin("/home/me/.bashrc", usb),
+            Some("/media/usb/home/me/.bashrc".into())
+        );
+        assert_eq!(origin("../../home/me/x", usb), None);
+        assert_eq!(origin("/home/me/x", None), Some("/home/me/x".into()));
+        assert_eq!(origin("", None), None);
     }
 
     #[test]

@@ -25,6 +25,9 @@ const QUICK_REFRESH: Duration = Duration::from_secs(15);
 type Rgba = (usize, usize, Vec<u8>);
 type Info = (PathBuf, Option<(String, Option<Rgba>)>);
 
+/// 資源回收筒裡有沒有東西，以及對應的圖示。
+type Trash = (bool, Option<Rgba>);
+
 /// 系統顯示名稱與圖示。
 #[derive(Default)]
 struct Place {
@@ -74,6 +77,10 @@ pub struct Sidebar {
     quick_loaded_at: Option<Instant>,
     expanded: HashSet<PathBuf>,
     nodes: HashMap<PathBuf, Node>,
+    trash_full: bool,
+    trash_icon: Option<TextureHandle>,
+    trash_loading: Option<Receiver<Trash>>,
+    trash_loaded_at: Option<Instant>,
 }
 
 /// 第一次使用時的最愛：系統的常用資料夾。
@@ -119,10 +126,18 @@ impl Sidebar {
             quick_loaded_at: None,
             expanded: HashSet::new(),
             nodes: HashMap::new(),
+            trash_full: false,
+            trash_icon: None,
+            trash_loading: None,
+            trash_loaded_at: None,
         }
     }
 
     pub fn add_favorite(&mut self, path: PathBuf) {
+        // 側邊欄一直看得到資源回收筒
+        if platform::is_trash(&path) {
+            return;
+        }
         // 收合時也要看得到加入的結果
         self.favorites_open = true;
         if !self.favorites.contains(&path) {
@@ -133,6 +148,7 @@ impl Sidebar {
     /// 檔案操作之後呼叫：下次繪製時重讀展開中的資料夾。
     pub fn refresh(&mut self) {
         self.quick_loaded_at = None;
+        self.trash_loaded_at = None;
         for node in self.nodes.values_mut() {
             node.loaded_at = None;
         }
@@ -180,6 +196,28 @@ impl Sidebar {
             });
             self.quick_loading = Some(rx);
             self.quick_loaded_at = Some(Instant::now());
+        }
+        if let Some(rx) = &self.trash_loading
+            && let Ok((full, icon)) = rx.try_recv()
+        {
+            self.trash_full = full;
+            self.trash_icon = icon.and_then(|i| views::texture(ctx, i));
+            self.trash_loading = None;
+        }
+        if self.trash_loading.is_none()
+            && self
+                .trash_loaded_at
+                .is_none_or(|t| t.elapsed() >= QUICK_REFRESH)
+        {
+            let (tx, rx) = channel();
+            let ctx = ctx.clone();
+            std::thread::spawn(move || {
+                let full = platform::trash_has_items();
+                let _ = tx.send((full, platform::trash_icon(full)));
+                ctx.request_repaint();
+            });
+            self.trash_loading = Some(rx);
+            self.trash_loaded_at = Some(Instant::now());
         }
         let missing: Vec<PathBuf> = self
             .favorites
@@ -234,8 +272,11 @@ impl Sidebar {
         zones: &mut Vec<Zone>,
     ) {
         self.poll(ui.ctx());
+        // 資源回收筒固定在最下面，展開很多資料夾時也看得到
+        let height = ui.available_height() - ROW_HEIGHT - 2.0 * ui.spacing().item_spacing.y;
         egui::ScrollArea::vertical()
             .auto_shrink(false)
+            .max_height(height.max(0.0))
             .show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 1.0;
                 section_header(ui, t("快速存取"), &mut self.quick_open);
@@ -281,6 +322,31 @@ impl Sidebar {
                     );
                 }
             });
+        self.trash_row(ui, current, icons, actions, zones);
+    }
+
+    fn trash_row(
+        &mut self,
+        ui: &mut Ui,
+        current: Option<&Path>,
+        icons: &mut Icons,
+        actions: &mut Vec<Action>,
+        zones: &mut Vec<Zone>,
+    ) {
+        let row = Row {
+            path: platform::trash_path(),
+            name: platform::trash_name(),
+            icon: self.trash_icon.clone().or_else(|| icons.folder(ui.ctx())),
+            depth: 0,
+            expanded: None,
+            faded: false,
+        };
+        let mut empty = None;
+        let out = show_row(ui, "trash", row, current, zones, |ui| {
+            empty = views::trash::empty_item(ui, self.trash_full);
+        });
+        actions.extend(out.action);
+        actions.extend(empty);
     }
 
     fn quick_rows(
@@ -599,7 +665,11 @@ fn show_row(
     }
     let path = row.path.to_path_buf();
     response
-        .on_hover_text(path.display().to_string())
+        .on_hover_text(if platform::is_trash(&path) {
+            row.name.to_owned()
+        } else {
+            path.display().to_string()
+        })
         .context_menu(|ui| {
             if ui
                 .add(egui::Button::new(t("在新頁籤開啟")).shortcut_text(format!(

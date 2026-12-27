@@ -27,6 +27,20 @@ pub fn drives() -> Vec<PathBuf> {
     paths
 }
 
+/// 所有的掛載點，不含系統產生的檔案系統。
+pub fn mount_points() -> Vec<PathBuf> {
+    const VIRTUAL: [&str; 6] = ["/proc", "/sys", "/dev", "/snap", "/run/user", "/run/lock"];
+    let mounts = fs::read_to_string("/proc/self/mounts").unwrap_or_default();
+    let mut paths: Vec<PathBuf> = mounts
+        .lines()
+        .filter_map(|line| Some(unescape(line.split(' ').nth(1)?)))
+        .filter(|path| !VIRTUAL.iter().any(|v| path.starts_with(v)))
+        .collect();
+    paths.sort_unstable();
+    paths.dedup();
+    paths
+}
+
 fn network_folder() -> Option<PathBuf> {
     Some(PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR")?).join("gvfs"))
 }

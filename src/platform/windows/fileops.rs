@@ -9,23 +9,28 @@ use std::collections::HashSet;
 use std::ffi::OsString;
 use std::io;
 use std::os::windows::ffi::OsStringExt;
+use std::os::windows::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-use windows::Win32::Storage::FileSystem::{MOVE_FILE_FLAGS, MoveFileExW};
+use windows::Win32::Storage::FileSystem::{FILE_ATTRIBUTE_DIRECTORY, MOVE_FILE_FLAGS, MoveFileExW};
 use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance, CoTaskMemFree, IBindCtx};
 use windows::Win32::System::Ole::{OleInitialize, OleUninitialize};
 use windows::Win32::UI::Shell::{
     FILEOPERATION_FLAGS, FOF_ALLOWUNDO, FOF_RENAMEONCOLLISION, FOF_WANTNUKEWARNING,
     FOFX_ADDUNDORECORD, FOFX_RECYCLEONDELETE, FileOperation, IFileOperation,
     IFileOperationProgressSink, IFileOperationProgressSink_Impl, IShellItem,
-    SHCreateItemFromParsingName, SIGDN_FILESYSPATH,
+    SHCreateItemFromParsingName, SHEmptyRecycleBinW, SIGDN_FILESYSPATH,
 };
-use windows::Win32::UI::WindowsAndMessaging::{MB_ICONWARNING, MB_OK, MessageBoxW};
+use windows::Win32::UI::WindowsAndMessaging::{
+    IDYES, MB_DEFBUTTON2, MB_ICONWARNING, MB_OK, MB_YESNO, MESSAGEBOX_RESULT, MESSAGEBOX_STYLE,
+    MessageBoxW,
+};
 use windows::core::{HRESULT, HSTRING, PCWSTR, Ref, Result, implement};
 
+use super::recyclebin::info_path;
 use super::wide;
-use crate::i18n::t;
+use crate::i18n::{fill, t};
 use crate::platform::undo::{self, Step};
 
 type Done = Box<dyn FnOnce() + Send>;
@@ -35,7 +40,7 @@ fn item(path: &Path) -> Result<IShellItem> {
     unsafe { SHCreateItemFromParsingName(PCWSTR(name.as_ptr()), None::<&IBindCtx>) }
 }
 
-fn path_of(item: &IShellItem) -> Option<PathBuf> {
+pub(super) fn path_of(item: &IShellItem) -> Option<PathBuf> {
     unsafe {
         let name = item.GetDisplayName(SIGDN_FILESYSPATH).ok()?;
         let path = PathBuf::from(OsString::from_wide(name.as_wide()));
@@ -364,29 +369,107 @@ pub fn rename(path: PathBuf, name: String, done: Done) {
 /// 復原最近一次檔案操作。
 pub fn undo(done: Done) {
     let work = || {
-        undo::latest(|steps| {
-            let failed = revert(steps, FILEOPERATION_FLAGS(0));
-            if failed.is_empty() {
-                return;
+        undo::latest(|steps| report("有些項目無法復原", revert(steps, FILEOPERATION_FLAGS(0))));
+    };
+    spawn_with_com(work, done);
+}
+
+fn message(title: &str, text: &str, style: MESSAGEBOX_STYLE) -> MESSAGEBOX_RESULT {
+    unsafe {
+        MessageBoxW(
+            Some(super::main_window()),
+            &HSTRING::from(text),
+            &HSTRING::from(title),
+            style | MB_ICONWARNING,
+        )
+    }
+}
+
+/// 列出失敗的項目與原因；沒有失敗時不顯示。
+fn report(title: &'static str, failed: Vec<(PathBuf, String)>) {
+    if failed.is_empty() {
+        return;
+    }
+    // 項目很多時只列出前幾個，視窗才不會超出螢幕
+    let mut lines: Vec<String> = failed
+        .iter()
+        .take(10)
+        .map(|(path, reason)| format!("{}\n{reason}", path.display()))
+        .collect();
+    if failed.len() > lines.len() {
+        lines.push("…".to_owned());
+    }
+    message(t(title), &lines.join("\n\n"), MB_OK);
+}
+
+/// 把資源回收筒裡的項目放回去；每一項是（在回收筒裡的位置, 原本的位置）。
+pub fn restore(items: Vec<(PathBuf, PathBuf)>, done: Done) {
+    let work = move || {
+        let mut failed = Vec::new();
+        let mut steps = Vec::new();
+        for (bin, from) in items {
+            match put_back(&bin, &from) {
+                Ok(()) => steps.push(Step::Created(from)),
+                Err(error) => failed.push((from, error.to_string())),
             }
-            // 項目很多時只列出前幾個，視窗才不會超出螢幕
-            let mut lines: Vec<String> = failed
-                .iter()
-                .take(10)
-                .map(|(path, reason)| format!("{}\n{reason}", path.display()))
-                .collect();
-            if failed.len() > lines.len() {
-                lines.push("…".to_owned());
-            }
-            unsafe {
-                MessageBoxW(
-                    Some(super::main_window()),
-                    &HSTRING::from(lines.join("\n\n")),
-                    &HSTRING::from(t("有些項目無法復原")),
-                    MB_OK | MB_ICONWARNING,
-                );
+        }
+        undo::forget_missing();
+        undo::record(steps);
+        report("有些項目無法還原", failed);
+    };
+    spawn_with_com(work, done);
+}
+
+/// 永久刪除資源回收筒裡的項目；每一項是（在回收筒裡的位置, 原本的名稱）。
+pub fn purge(items: Vec<(PathBuf, String)>, done: Done) {
+    let work = move || {
+        let summary = match items.as_slice() {
+            [(_, name)] => fill("「{name}」", &[("name", name.clone())]),
+            _ => fill("{count} 個項目", &[("count", items.len().to_string())]),
+        };
+        let question = fill("要永久刪除{items}嗎？", &[("items", summary)]);
+        let text = format!("{question}\n{}", t("這個動作無法復原。"));
+        let answer = message(t("永久刪除"), &text, MB_YESNO | MB_DEFBUTTON2);
+        if answer == IDYES {
+            report("有些項目無法刪除", purge_items(items));
+        }
+    };
+    spawn_with_com(work, done);
+}
+
+fn purge_items(items: Vec<(PathBuf, String)>) -> Vec<(PathBuf, String)> {
+    let mut failed = Vec::new();
+    for (bin, name) in items {
+        // Shell 認不得回收筒裡的路徑，直接刪除
+        let removed = bin.symlink_metadata().and_then(|meta| {
+            if meta.is_dir() {
+                std::fs::remove_dir_all(&bin)
+            } else if meta.file_attributes() & FILE_ATTRIBUTE_DIRECTORY.0 != 0 {
+                // 指向資料夾的連結，只刪連結本身
+                std::fs::remove_dir(&bin)
+            } else {
+                std::fs::remove_file(&bin)
             }
         });
+        match removed {
+            Ok(()) => {
+                if let Some(info) = info_path(&bin) {
+                    let _ = std::fs::remove_file(info);
+                }
+            }
+            Err(error) => failed.push((name.into(), error.to_string())),
+        }
+    }
+    undo::forget_missing();
+    failed
+}
+
+/// 清空所有磁碟的資源回收筒，確認與進度由系統顯示。
+pub fn empty_trash(done: Done) {
+    let work = || {
+        // 使用者取消或已經是空的也會回報錯誤，系統自己會顯示訊息
+        let _ = unsafe { SHEmptyRecycleBinW(Some(super::main_window()), PCWSTR::null(), 0) };
+        undo::forget_missing();
     };
     spawn_with_com(work, done);
 }
@@ -398,7 +481,7 @@ fn revert(steps: Vec<Step>, extra: FILEOPERATION_FLAGS) -> Vec<(PathBuf, String)
     for step in steps.into_iter().rev() {
         // 從回收筒放回去只是同一個磁碟裡的改名；檔案系統的路徑交給 Shell 反而認不得
         if let Step::Trashed { from, bin } = step {
-            if let Err(error) = restore(&bin, &from) {
+            if let Err(error) = put_back(&bin, &from) {
                 failed.push((from, error.to_string()));
             }
         } else {
@@ -450,7 +533,7 @@ fn move_back(operation: &IFileOperation, now: &Path, origin: &Path) -> Result<()
 }
 
 /// 把資源回收筒裡的 `$R…` 放回原處；原處有同名項目時失敗，不會覆蓋。
-fn restore(bin: &Path, origin: &Path) -> io::Result<()> {
+fn put_back(bin: &Path, origin: &Path) -> io::Result<()> {
     if let Some(folder) = origin.parent() {
         std::fs::create_dir_all(folder)?;
     }
@@ -463,11 +546,9 @@ fn restore(bin: &Path, origin: &Path) -> io::Result<()> {
         )
     }
     .map_err(io::Error::from)?;
-    // 同名的 `$I…` 記著原本的位置，項目放回去之後就沒有用了
-    if let Some(name) = bin.file_name().and_then(|n| n.to_str())
-        && let Some(rest) = name.strip_prefix("$R")
-    {
-        let _ = std::fs::remove_file(bin.with_file_name(format!("$I{rest}")));
+    // 項目放回去之後，紀錄就沒有用了
+    if let Some(info) = info_path(bin) {
+        let _ = std::fs::remove_file(info);
     }
     Ok(())
 }
@@ -621,6 +702,38 @@ mod tests {
         std::fs::remove_file(&paths[0]).unwrap();
         assert!(revert(steps, FOF_NO_UI).is_empty());
         assert_eq!(tree(&dir), before);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// 真正的資源回收筒：列得出原本的位置，永久刪除後連紀錄都不留。
+    #[test]
+    fn lists_and_purges_recycled_items() {
+        let dir = sandbox("purge");
+        let paths = [dir.join(r"from\only.txt"), dir.join(r"from\whole")];
+        let quiet = RECYCLE | FOF_NO_UI | FOF_NOCONFIRMATION;
+        let (result, steps) = delete_items(&paths, quiet);
+        result.unwrap();
+        // 暫存資料夾可能是短檔名，和系統記錄的寫法不同
+        let mut bins = Vec::new();
+        let items = super::super::trash_items().unwrap();
+        for step in steps {
+            let Step::Trashed { from, bin } = step else {
+                panic!("{step:?}");
+            };
+            let item = items.iter().find(|i| i.bin == bin).unwrap();
+            let origin = item.from.as_ref().unwrap();
+            assert_eq!(origin.file_name(), from.file_name());
+            assert_eq!(item.name, from.file_name().unwrap().to_str().unwrap());
+            let age = item.deleted.unwrap().elapsed().unwrap_or_default();
+            assert!(age.as_secs() < 60, "{age:?}");
+            bins.push((bin, item.name.clone()));
+        }
+        assert_eq!(bins.len(), 2);
+        assert!(super::super::trash_has_items());
+        assert!(purge_items(bins.clone()).is_empty());
+        for (bin, _) in bins {
+            assert!(!bin.exists() && !info_path(&bin).unwrap().exists());
+        }
         std::fs::remove_dir_all(dir).unwrap();
     }
 }
