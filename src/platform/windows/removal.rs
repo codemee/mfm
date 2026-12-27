@@ -397,7 +397,7 @@ mod tests {
         assert!(!root.exists());
 
         let _ = unsafe { DestroyWindow(window) };
-        // 移除時系統已經一併卸離虛擬硬碟
-        std::fs::remove_dir_all(dir).unwrap();
+        // 移除後系統才卸離虛擬硬碟，檔案可能還沒關閉；刪不掉就留在 CI 的暫存資料夾
+        let _ = std::fs::remove_dir_all(dir);
     }
 }
