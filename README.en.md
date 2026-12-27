@@ -237,6 +237,13 @@ Give tabs in different panes the same color, then show just that group.
 | Select several items with a box | Drag from an empty spot |
 | Box-select and keep the current selection | Hold `Ctrl` or `Shift` while dragging |
 | Select all / none | `Ctrl+A` / `Esc` |
+| Jump to a file or folder | Type the start of its name |
+
+When you type to jump to a file:
+
+- Case is ignored, and letters typed in a row are matched together: `re` jumps to `Report.txt`. After a 1-second pause, typing starts over.
+- Press the same letter repeatedly to cycle through the items that start with it.
+- Input methods are off here, so only characters on the keyboard work. To find names in Chinese and similar scripts, use the [instant filter](#instant-filter).
 
 ## Views and sorting
 

@@ -165,6 +165,21 @@ pub fn pressed(ctx: &egui::Context, shortcut: Shortcut) -> bool {
     })
 }
 
+/// 這一幀在清單上打的字；快捷鍵附帶的字不算。
+pub fn typed(ctx: &egui::Context) -> String {
+    ctx.input(|input| {
+        // `Alt+P` 等組合鍵也會附帶文字，`Ctrl` 的則由 egui 濾掉
+        if input.modifiers.alt || input.modifiers.command {
+            return String::new();
+        }
+        let texts = input.events.iter().filter_map(|event| match event {
+            egui::Event::Text(text) => Some(text.as_str()),
+            _ => None,
+        });
+        texts.collect()
+    })
+}
+
 /// 開在新頁籤等操作要按住的鍵，接在「點擊」前面。
 pub const COMMAND_PREFIX: &str = if cfg!(target_os = "macos") {
     "⌘"
@@ -281,6 +296,27 @@ mod tests {
         assert!(press(command, Key::Z, Shortcut::Undo));
         assert!(!press(command | Modifiers::SHIFT, Key::Z, Shortcut::Undo));
         assert!(!press(NONE, Key::Z, Shortcut::Undo));
+    }
+
+    #[test]
+    fn shortcuts_are_not_typing() {
+        let text = |modifiers| {
+            let ctx = egui::Context::default();
+            let input = egui::RawInput {
+                events: vec![
+                    egui::Event::ModifiersChanged(modifiers),
+                    egui::Event::Text("p".into()),
+                ],
+                ..Default::default()
+            };
+            let mut text = String::new();
+            let mut output = ctx.run_ui(input, |ui| text = typed(ui.ctx()));
+            output.textures_delta.clear();
+            text
+        };
+        assert_eq!(text(NONE), "p");
+        assert_eq!(text(Modifiers::SHIFT), "p");
+        assert_eq!(text(ALT), "");
     }
 
     #[test]

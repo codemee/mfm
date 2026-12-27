@@ -925,6 +925,13 @@ impl App {
         let Some(tab) = self.active_tab() else {
             return;
         };
+        // 選單開著，或正要重新命名時，打的字不是要找項目
+        if tab.renaming.is_none() && !egui::Popup::is_any_open(ctx) {
+            let text = platform::typed(ctx);
+            if !text.is_empty() {
+                tab.type_ahead(&tab.visible(show_hidden), &text, Instant::now());
+            }
+        }
         if shortcut(Shortcut::Back) {
             tab.go_back();
         } else if shortcut(Shortcut::Forward) {

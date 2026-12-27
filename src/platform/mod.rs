@@ -6,7 +6,7 @@ use crate::i18n::t;
 
 mod keys;
 mod undo;
-pub use keys::{COMMAND_PREFIX, Shortcut, hint, pressed, tip};
+pub use keys::{COMMAND_PREFIX, Shortcut, hint, pressed, tip, typed};
 
 /// 要顯示右鍵功能表的對象。
 pub enum MenuTarget {
