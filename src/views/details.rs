@@ -13,7 +13,7 @@ use eframe::egui::{
 };
 use egui_extras::{Column, TableBuilder};
 
-use super::{Action, Icons, background_input, item_input, marquee};
+use super::{Action, Icons, background_input, item_input, marquee, trash};
 use crate::dnd::Zone;
 use crate::fs::{self, Entry, SortKey};
 use crate::i18n::{fill, t};
@@ -37,9 +37,18 @@ const COUNT: usize = 5;
 /// 搜尋結果所在的資料夾。
 const LOCATION: usize = 4;
 
-/// 由左到右顯示的欄位；只有搜尋結果需要列出位置。
+/// 欄位的標題；資源回收筒列出的是刪除的時間與原本的位置。
+fn title(tab: &Tab, column: usize) -> &'static str {
+    match column {
+        1 if tab.is_trash() => t("刪除日期"),
+        LOCATION if tab.is_trash() => t("原始位置"),
+        _ => t(HEADERS[column].0),
+    }
+}
+
+/// 由左到右顯示的欄位；只有搜尋結果與資源回收筒需要列出位置。
 fn shown(tab: &Tab) -> &'static [usize] {
-    if tab.is_search() {
+    if tab.is_search() || tab.is_trash() {
         &[0, LOCATION, 1, 2, 3]
     } else {
         &[0, 1, 2, 3]
@@ -261,6 +270,9 @@ fn dividers(ui: &mut Ui, tab: &Tab, visible: &[usize], columns: &mut Columns, ar
 }
 
 fn location(tab: &Tab, entry: &Entry) -> String {
+    if entry.trashed.is_some() {
+        return trash::location(entry);
+    }
     let location = tab.location(entry);
     if location.is_empty() {
         t("目前資料夾").to_owned()
@@ -279,10 +291,8 @@ fn content_width(ui: &Ui, tab: &Tab, visible: &[usize], column: usize) -> f32 {
             .x
     };
     // 預留排序箭頭的位置，排序方式改變時表頭也放得下
-    let header = measure(
-        format!("{} ↓", t(HEADERS[column].0)),
-        egui::TextStyle::Button,
-    ) + 2.0 * ui.spacing().button_padding.x;
+    let header = measure(format!("{} ↓", title(tab, column)), egui::TextStyle::Button)
+        + 2.0 * ui.spacing().button_padding.x;
     let cells = visible.iter().map(|&index| {
         let entry = &tab.entries[index];
         let (text, padding) = match column {
@@ -359,12 +369,12 @@ fn table(
 
     table
         .header(ROW_HEIGHT, |mut header| {
-            for (title, key) in shown.iter().map(|&i| HEADERS[i]) {
+            for (title, key) in shown.iter().map(|&i| (title(tab, i), HEADERS[i].1)) {
                 header.col(|ui| {
                     let Some(key) = key else {
                         // 和其他標題的按鈕對齊
                         ui.add_space(ui.spacing().button_padding.x);
-                        ui.weak(t(title));
+                        ui.weak(title);
                         return;
                     };
                     let arrow = match (tab.sort_key == key, tab.ascending) {
@@ -372,7 +382,7 @@ fn table(
                         (true, true) => " ↑",
                         (true, false) => " ↓",
                     };
-                    let label = egui::RichText::new(format!("{}{arrow}", t(title))).weak();
+                    let label = egui::RichText::new(format!("{title}{arrow}")).weak();
                     if ui.add(egui::Button::new(label)).clicked() {
                         clicked_header = Some(key);
                     }
@@ -411,6 +421,10 @@ fn table(
                 if shown.contains(&LOCATION) {
                     row.col(|ui| {
                         let text = egui::RichText::new(location(tab, &entry)).weak();
+                        if tab.is_trash() {
+                            ui.add(egui::Label::new(text).truncate());
+                            return;
+                        }
                         let label = egui::Label::new(text)
                             .truncate()
                             .show_tooltip_when_elided(false)
@@ -442,7 +456,7 @@ fn table(
                 });
 
                 let response = row.response();
-                if entry.is_dir {
+                if entry.is_dir && !tab.is_trash() {
                     // 資料夾列本身是放置目標
                     zones.push(Zone::folder(
                         response.rect.intersect(clip),

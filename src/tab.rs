@@ -25,6 +25,9 @@ const SPACE_INTERVAL: Duration = Duration::from_secs(10);
 /// 停止打字這麼久之後才開始搜尋子資料夾。
 const SEARCH_DELAY: Duration = Duration::from_millis(250);
 
+/// 隔這麼久沒有再打字，下一個字就重新開始找。
+const TYPING_PAUSE: Duration = Duration::from_secs(1);
+
 fn next_id() -> u64 {
     static NEXT: AtomicU64 = AtomicU64::new(1);
     NEXT.fetch_add(1, Ordering::Relaxed)
@@ -36,6 +39,14 @@ pub struct Rename {
     pub text: String,
     /// 第一次繪製時取得焦點並選取主檔名。
     pub focus: bool,
+}
+
+/// 在清單上直接打字找項目時，已經打的字。
+struct Typed {
+    text: String,
+    last: Instant,
+    /// 打完之後游標停在哪裡；游標被移到別處就重新開始。
+    cursor: Option<PathBuf>,
 }
 
 /// 子資料夾的搜尋；存在期間 `Tab::entries` 是搜尋結果。
@@ -127,6 +138,16 @@ impl TabColor {
     }
 }
 
+/// 頁籤與路徑列上的名稱；磁碟根目錄沒有名稱，顯示整個路徑。
+pub fn display_name(path: &Path) -> String {
+    if platform::is_trash(path) {
+        return platform::trash_name().to_owned();
+    }
+    path.file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| path.display().to_string())
+}
+
 #[derive(Serialize, Deserialize)]
 pub struct Tab {
     pub path: PathBuf,
@@ -158,6 +179,8 @@ pub struct Tab {
     /// 鍵盤游標所在項目。
     #[serde(skip)]
     pub cursor: Option<PathBuf>,
+    #[serde(skip)]
+    typed: Option<Typed>,
     /// 下一次繪製時捲動到游標。
     #[serde(skip)]
     pub scroll_to_cursor: bool,
@@ -225,6 +248,7 @@ impl Tab {
             selected: HashSet::new(),
             anchor: None,
             cursor: None,
+            typed: None,
             scroll_to_cursor: false,
             path_edit: None,
             focus_path_edit: false,
@@ -249,10 +273,22 @@ impl Tab {
     }
 
     pub fn title(&self) -> String {
-        self.path
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_else(|| self.path.display().to_string())
+        display_name(&self.path)
+    }
+
+    /// 這個頁籤顯示的是資源回收筒，不是真正的資料夾。
+    pub fn is_trash(&self) -> bool {
+        platform::is_trash(&self.path)
+    }
+
+    /// 路徑列改成文字輸入。
+    pub fn edit_path(&mut self) {
+        self.path_edit = Some(if self.is_trash() {
+            platform::trash_name().to_owned()
+        } else {
+            self.path.display().to_string()
+        });
+        self.focus_path_edit = true;
     }
 
     pub fn is_loading(&self) -> bool {
@@ -309,6 +345,10 @@ impl Tab {
 
     /// 在背景查詢剩餘空間；資料夾有變動或隔一段時間就再查一次。
     fn poll_space(&mut self, ctx: &egui::Context) {
+        // 資源回收筒不屬於某一個磁碟
+        if self.is_trash() {
+            return;
+        }
         if let Some(rx) = &self.space_loading {
             match rx.try_recv() {
                 Ok(space) => self.space = space,
@@ -356,6 +396,9 @@ impl Tab {
 
     /// 開始重新命名游標所在（且已選取）的項目。
     pub fn start_rename(&mut self) {
+        if self.is_trash() {
+            return;
+        }
         let target = self
             .cursor
             .as_ref()
@@ -432,7 +475,8 @@ impl Tab {
         if self.deep && matches!(self.pending, Some((_, true))) {
             self.filter = None;
         }
-        self.deep &= self.filter.is_some();
+        // 資源回收筒裡的資料夾不能瀏覽，也就不能搜尋
+        self.deep &= self.filter.is_some() && !self.is_trash();
         let words = self.words();
         if !self.deep || words.is_empty() {
             self.search_due = None;
@@ -578,6 +622,7 @@ impl Tab {
         self.selected.clear();
         self.anchor = None;
         self.cursor = None;
+        self.typed = None;
         self.path_edit = None;
         self.renaming = None;
         self.filter = None;
@@ -651,6 +696,9 @@ impl Tab {
     }
 
     pub fn go_up(&mut self) {
+        if self.is_trash() {
+            return;
+        }
         if let Some(parent) = self.path.parent().map(Path::to_path_buf) {
             let from = self.path.clone();
             self.navigate(parent);
@@ -758,6 +806,54 @@ impl Tab {
         self.scroll_to_cursor = true;
     }
 
+    /// 在清單上打字：選取名稱開頭相符的項目，不分大小寫，找到底再從頭找。
+    ///
+    /// 連續打的字合起來比對；重複按同一個字，會輪流選取以它開頭的項目。
+    pub fn type_ahead(&mut self, visible: &[usize], input: &str, now: Instant) {
+        let going_on = self
+            .typed
+            .take()
+            .filter(|t| now.duration_since(t.last) < TYPING_PAUSE && t.cursor == self.cursor);
+        let continued = going_on.is_some();
+        let mut text = going_on.map(|t| t.text).unwrap_or_default();
+        text += &input.to_lowercase();
+        if !continued {
+            // 檔名很少以空白開頭，單獨按空白鍵不算
+            text = text.trim_start().to_owned();
+        }
+        let Some(first) = text.chars().next() else {
+            return;
+        };
+        let current = self
+            .cursor
+            .as_ref()
+            .and_then(|c| visible.iter().position(|&i| &self.entries[i].path == c));
+        let next = current.map_or(0, |p| p + 1);
+        let find = |prefix: &str, start: usize| {
+            let (before, after) = visible.split_at(start);
+            let mut order = after.iter().chain(before);
+            order.find(|&&i| self.entries[i].name.to_lowercase().starts_with(prefix))
+        };
+        // 接著打的時候，目前的項目仍然相符就留在原處
+        let start = if continued {
+            current.unwrap_or(0)
+        } else {
+            next
+        };
+        let found = find(&text, start).or_else(|| {
+            let repeated = text.chars().all(|c| c == first);
+            repeated.then(|| find(first.encode_utf8(&mut [0; 4]), next))?
+        });
+        if let Some(&index) = found {
+            self.select_only(self.entries[index].path.clone());
+        }
+        self.typed = Some(Typed {
+            text,
+            last: now,
+            cursor: self.cursor.clone(),
+        });
+    }
+
     /// 依顯示順序回傳選取的路徑。
     ///
     /// 搜尋結果可能同時選到資料夾和它裡面的項目，這時只算外層的資料夾，
@@ -791,6 +887,7 @@ mod tests {
                 size: 0,
                 modified: None,
                 hidden: false,
+                trashed: None,
             })
             .collect();
         tab
@@ -836,6 +933,64 @@ mod tests {
         assert_eq!(tab.selection().len(), 2);
         tab.click(&visible, 0, false, false);
         assert_eq!(tab.selection(), [Path::new("root").join("a")]);
+    }
+
+    #[test]
+    fn typing_selects_by_prefix() {
+        let mut tab = tab_with(&[
+            "Music",
+            "alpha.txt",
+            "Report 1.txt",
+            "report 2.txt",
+            "rust.md",
+            "報告.txt",
+        ]);
+        let visible = tab.visible(false);
+        let start = Instant::now();
+        let mut now = start;
+        let mut press = |tab: &mut Tab, input: &str, wait: u64| {
+            now += Duration::from_millis(wait);
+            tab.type_ahead(&visible, input, now);
+            let selected = tab.selection();
+            let name = selected.first().and_then(|p| p.file_name());
+            assert!(selected.len() < 2);
+            name.map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default()
+        };
+        let (long, short) = (2000, 100);
+        assert_eq!(press(&mut tab, " ", long), "");
+        // 連續打的字合起來比對，不分大小寫
+        assert_eq!(press(&mut tab, "R", long), "Report 1.txt");
+        assert_eq!(press(&mut tab, "u", short), "rust.md");
+        // 沒有相符的項目時留在原處
+        assert_eq!(press(&mut tab, "x", short), "rust.md");
+        // 停頓之後重新開始，從下一個項目找起，到底再從頭
+        assert_eq!(press(&mut tab, "r", long), "Report 1.txt");
+        assert_eq!(press(&mut tab, "r", long), "report 2.txt");
+        // 重複同一個字輪流選取
+        assert_eq!(press(&mut tab, "r", short), "rust.md");
+        assert_eq!(press(&mut tab, "r", short), "Report 1.txt");
+        // 名稱中間的空白也能打
+        assert_eq!(press(&mut tab, "report", long), "report 2.txt");
+        assert_eq!(press(&mut tab, " ", short), "report 2.txt");
+        assert_eq!(press(&mut tab, "1", short), "Report 1.txt");
+        // 游標移到別處後重新開始
+        tab.move_cursor(&visible, 1, false);
+        assert_eq!(press(&mut tab, "m", short), "Music");
+        assert_eq!(press(&mut tab, "報", long), "報告.txt");
+        assert!(tab.scroll_to_cursor);
+    }
+
+    #[test]
+    fn typing_skips_filtered_items() {
+        let mut tab = tab_with(&["a1.txt", "a2.md", "a3.txt"]);
+        tab.filter = Some("txt".into());
+        let visible = tab.visible(false);
+        let now = Instant::now();
+        tab.type_ahead(&visible, "a", now);
+        tab.type_ahead(&visible, "a", now);
+        assert_eq!(tab.selection(), [Path::new("root").join("a3.txt")]);
+        tab.type_ahead(&[], "a", now);
     }
 
     /// 反覆更新到讀取與搜尋都結束。

@@ -70,6 +70,40 @@ pub fn fill(template: &'static str, args: &[(&str, String)]) -> String {
 }
 
 const ENGLISH: &[(&str, &str)] = &[
+    // 資源回收筒
+    ("資源回收筒", "Recycle Bin"),
+    ("垃圾桶", "Trash"),
+    ("清空資源回收筒", "Empty Recycle Bin"),
+    ("清空垃圾桶", "Empty Trash"),
+    ("還原", "Restore"),
+    (
+        "把選取的項目放回原本的位置",
+        "Put the selected items back where they came from",
+    ),
+    (
+        "永久刪除選取的項目",
+        "Permanently delete the selected items",
+    ),
+    ("刪除日期", "Date deleted"),
+    ("依刪除日期", "By date deleted"),
+    ("原始位置", "Original location"),
+    (
+        "不明（還原時放到桌面）",
+        "Unknown (restored to the desktop)",
+    ),
+    ("開啟系統設定", "Open System Settings"),
+    ("正在還原", "Restoring"),
+    ("有些項目無法還原", "Some items could not be restored"),
+    ("無法清空垃圾桶", "Cannot empty the Trash"),
+    ("要清空垃圾桶嗎？", "Empty the Trash?"),
+    (
+        "{count} 個項目會永久刪除，無法復原。",
+        "{count} items will be permanently deleted. This cannot be undone.",
+    ),
+    (
+        "macOS 不允許 mfm 讀取垃圾桶。請到「系統設定 → 隱私權與安全性 → 完整磁碟取用權限」加入 mfm，再重新開啟 mfm。",
+        "macOS does not let mfm read the Trash. Add mfm in System Settings → Privacy & Security → Full Disk Access, then open mfm again.",
+    ),
     // 主視窗
     ("無法開啟：{error}", "Cannot open: {error}"),
     (
@@ -427,6 +461,8 @@ const ENGLISH: &[(&str, &str)] = &[
     ("刪除／永久刪除", "Delete / delete permanently"),
     ("重新命名", "Rename"),
     ("全選／取消選取", "Select all / none"),
+    ("跳到檔案", "Jump to file"),
+    ("直接打名稱開頭", "Type its first letters"),
     ("篩選…", "Filter…"),
     ("搜尋子資料夾…", "Search subfolders…"),
     ("包含子資料夾", "Include subfolders"),
@@ -638,6 +674,8 @@ mod tests {
             include_str!("sidebar.rs"),
             include_str!("views/details.rs"),
             include_str!("views/pathbar.rs"),
+            include_str!("views/trash.rs"),
+            include_str!("platform/trash.rs"),
             include_str!("platform/compress.rs"),
             include_str!("platform/fileops.rs"),
             include_str!("platform/windows/eject.rs"),

@@ -2,6 +2,7 @@ pub mod details;
 pub mod grid;
 pub mod marquee;
 pub mod pathbar;
+pub mod trash;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -33,6 +34,8 @@ pub enum Action {
         path: PathBuf,
         name: String,
     },
+    /// 還原或刪除資源回收筒裡的項目。
+    Trash(trash::Command),
     Menu {
         tab: u64,
         /// `true` 為資料夾空白處，`false` 為目前選取的項目。
@@ -55,6 +58,11 @@ pub fn item_input(
 ) -> bool {
     let entry = &tab.entries[index];
     let (path, is_dir) = (entry.path.clone(), entry.is_dir);
+    if tab.is_trash() {
+        return trash::item_input(
+            response, tab, visible, index, modifiers, selected, on_handle, actions,
+        );
+    }
     if response.drag_started_by(egui::PointerButton::Primary) {
         if !on_handle && !selected {
             return true;
@@ -88,7 +96,9 @@ pub fn item_input(
 
 /// 點在資料夾空白處。
 pub fn background_input(response: &egui::Response, tab: &mut Tab, actions: &mut Vec<Action>) {
-    if response.clicked() {
+    if tab.is_trash() {
+        trash::background_input(response, tab, actions);
+    } else if response.clicked() {
         tab.selected.clear();
     } else if response.secondary_clicked() {
         tab.selected.clear();
@@ -159,6 +169,7 @@ mod tests {
                     size: 1,
                     modified: None,
                     hidden: false,
+                    trashed: None,
                 })
                 .collect();
             let mut harness = Self {
@@ -269,6 +280,30 @@ mod tests {
         let actions = h.drag(pos2(30.0, row_y(0)), pos2(80.0, row_y(2)));
         assert!(actions.iter().any(|a| matches!(a, Action::StartDrag(_))));
         assert_eq!(h.selected(), ["f0.txt"]);
+    }
+
+    /// 資源回收筒裡的項目可以選取，但不能開啟或搬走。
+    #[test]
+    fn trash_items_only_get_selected() {
+        let mut h = Harness::new(View::Details);
+        h.tab.path = platform::trash_path().to_path_buf();
+        for entry in &mut h.tab.entries {
+            entry.trashed = Some(fs::Origin(Some(PathBuf::from("原處/a.txt"))));
+        }
+        h.frame(Vec::new());
+        let name = pos2(30.0, row_y(1));
+        let mut actions = Vec::new();
+        for _ in 0..2 {
+            actions.extend(h.button(name, true));
+            actions.extend(h.button(name, false));
+        }
+        assert_eq!(h.selected(), ["f1.txt"]);
+        actions.extend(h.drag(name, pos2(80.0, row_y(3))));
+        assert!(actions.is_empty());
+        let trash::Command::Restore(items) = trash::restore(&h.tab) else {
+            panic!();
+        };
+        assert_eq!(items, [("root/f1.txt".into(), "原處/a.txt".into())]);
     }
 
     /// 詳細清單各條分隔線的水平位置。

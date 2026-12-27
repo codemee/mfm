@@ -20,11 +20,17 @@ pub struct Entry {
     pub size: u64,
     pub modified: Option<SystemTime>,
     pub hidden: bool,
+    /// 資源回收筒裡的項目才有；這時 `path` 是在回收筒裡的位置，`modified` 是刪除的時間。
+    pub trashed: Option<Origin>,
 }
+
+/// 丟進資源回收筒之前的位置；系統沒有記錄時為 `None`。
+#[derive(Clone, Debug)]
+pub struct Origin(pub Option<PathBuf>);
 
 pub struct Listing {
     pub entries: Result<Vec<Entry>, String>,
-    /// 存活期間持續監看該資料夾。
+    /// 存活期間持續監看該資料夾（資源回收筒則是每個磁碟的）。
     pub watcher: Option<platform::Watch>,
 }
 
@@ -66,7 +72,26 @@ fn describe(path: PathBuf, mut meta: std::fs::Metadata) -> Entry {
         modified: meta.modified().ok(),
         hidden,
         path,
+        trashed: None,
     }
+}
+
+/// 列出所有磁碟的資源回收筒。
+fn read_trash() -> Result<Vec<Entry>, String> {
+    let items = platform::trash_items()?;
+    // 列出之後可能剛好被清掉
+    let entries = items.into_iter().filter_map(|item| {
+        let entry = entry(item.bin).ok()?;
+        Some(Entry {
+            name: item.name,
+            modified: item.deleted,
+            // 隱藏檔也要看得到，才知道清空時會刪除什麼
+            hidden: false,
+            trashed: Some(Origin(item.from)),
+            ..entry
+        })
+    });
+    Ok(entries.collect())
 }
 
 /// 資料夾樹的節點。
@@ -114,10 +139,21 @@ pub fn load(path: PathBuf, dirty: Arc<AtomicBool>, ctx: egui::Context) -> Receiv
         })
         .ok()
         .and_then(|mut w| {
-            w.watch(&path, RecursiveMode::NonRecursive).ok()?;
+            if platform::is_trash(&path) {
+                for folder in platform::trash_folders() {
+                    // 有的磁碟不能監看時，其他的還是要看
+                    let _ = w.watch(&folder, RecursiveMode::NonRecursive);
+                }
+            } else {
+                w.watch(&path, RecursiveMode::NonRecursive).ok()?;
+            }
             Some(platform::Watch::new(&path, w, dirty))
         });
-        let entries = read(&path).map_err(|e| e.to_string());
+        let entries = if platform::is_trash(&path) {
+            read_trash()
+        } else {
+            read(&path).map_err(|e| e.to_string())
+        };
         let _ = tx.send(Listing { entries, watcher });
         ctx.request_repaint();
     });
@@ -207,6 +243,7 @@ mod tests {
             size,
             modified: None,
             hidden: false,
+            trashed: None,
         }
     }
 

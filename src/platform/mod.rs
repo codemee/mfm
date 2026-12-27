@@ -4,9 +4,13 @@ use std::path::{Path, PathBuf};
 
 use crate::i18n::t;
 
+#[cfg(any(target_os = "macos", test))]
+mod ds_store;
 mod keys;
+mod trash;
 mod undo;
-pub use keys::{COMMAND_PREFIX, Shortcut, hint, pressed, tip};
+pub use keys::{COMMAND_PREFIX, Shortcut, hint, pressed, tip, typed};
+pub use trash::{is_trash, restore_target, trash_name, trash_path};
 
 /// 要顯示右鍵功能表的對象。
 pub enum MenuTarget {
@@ -45,7 +49,7 @@ mod fileops;
 #[cfg(not(windows))]
 mod transfer;
 #[cfg(not(windows))]
-pub use self::fileops::{delete, rename, transfer, undo};
+pub use self::fileops::{delete, empty_trash, purge, rename, restore, transfer, undo};
 
 /// 磁碟的空間，單位是位元組。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -130,6 +134,12 @@ pub fn button_layout() -> Option<String> {
 /// 系統主題的視窗按鈕圖示；只有 Linux 需要。
 #[cfg(not(target_os = "linux"))]
 pub fn caption_icon(_name: &str, _size: usize) -> Option<Pixels> {
+    None
+}
+
+/// 讀不到垃圾桶時，可以開啟權限設定的網址；只有 macOS 需要。
+#[cfg(not(target_os = "macos"))]
+pub fn trash_permission_url() -> Option<&'static str> {
     None
 }
 

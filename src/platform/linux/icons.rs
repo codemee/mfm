@@ -242,6 +242,15 @@ fn folder_names(path: &Path) -> Vec<String> {
     found
 }
 
+/// 垃圾桶的圖示。
+pub fn trash_icon(full: bool) -> Option<Pixels> {
+    let mut names = vec!["user-trash".to_owned()];
+    if full {
+        names.insert(0, "user-trash-full".to_owned());
+    }
+    load(&names, ICON).map(raw)
+}
+
 /// 側邊欄顯示的名稱與圖示。
 pub fn shell_info(path: &Path) -> Option<(String, Option<Pixels>)> {
     let icon = load(&folder_names(path), ICON).map(raw);

@@ -39,12 +39,13 @@ pub use dragdrop::start_drag;
 pub use eject::can_eject;
 pub(super) use eject::eject_drive;
 pub use handoff::{hand_off, take_folders, take_token};
-pub use icons::{button_layout, caption_icon, file_icon, shell_info};
+pub use icons::{button_layout, caption_icon, file_icon, shell_info, trash_icon};
 pub use launch::open;
 pub use places::{drives, quick_access};
 pub use text::decode_ansi;
 pub use thumbnail::{content_thumbnail, is_online_only, large_icon, thumbnail};
 pub(super) use trash::{trash, untrashed};
+pub use trash::{trash_folders, trash_has_items, trash_items};
 
 /// 有功能表或對話框等著回答，這時不處理快捷鍵。
 pub fn dialog_open() -> bool {

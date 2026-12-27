@@ -47,6 +47,8 @@ src/
    ├─ transfer.rs, fileops.rs, compress.rs
    │                copy, move, delete, rename and compress shared by macOS and Linux
    ├─ undo.rs       undo history, shared by all platforms
+   ├─ trash.rs      the Recycle Bin as a location in the interface, and its items
+   ├─ ds_store.rs   original locations recorded by the macOS Trash
    └─ keys.rs       shortcuts and their labels on each platform
 assets/             application icon and its generator (`uv run assets/make_icon.py`;
                     `uv run assets/make_macos_icon.py` for the macOS one),
@@ -106,6 +108,18 @@ Nothing changes the layout or does slow work while drawing: interactions are col
 - A search starts 0.25 s after typing stops. Size and date are read only for items whose names match.
 - After a file operation in mfm the same search runs again: items that no longer exist go first, and the rest is replaced only when the search has finished, so the scroll position stays put.
 - Results can come from different folders. When a folder and items inside it are both selected, only the outer folder is processed. On Windows the menu then comes from the desktop folder, given absolute PIDLs, because an ordinary folder's `IShellFolder::GetUIObjectOf` only accepts its own items.
+
+## Recycle Bin
+
+- It is represented by a path that does not exist (`platform::trash_path`), written the way the system writes it, so tab history, saving and restoring need no special handling.
+- `Entry::path` is where the item really is inside the bin, so previews and thumbnails work as usual. `Entry::trashed` holds the original location, and `modified` holds the deletion time.
+- A restore is recorded as newly created items, so undoing it puts them back in the bin. After restoring, deleting permanently or emptying, items no longer in the bin are dropped from the undo history.
+
+| System | Listing | Original location |
+|---|---|---|
+| Windows | The Shell's Recycle Bin folder | The matching `$I…` file |
+| macOS | `~/.Trash` and `.Trashes/<user id>` on each disk; needs Full Disk Access | The Trash's `.DS_Store` (`platform/ds_store.rs`), or the undo history until Finder writes it |
+| Linux | The Trash in the home folder and on each mount point | `.trashinfo`; records on other disks cannot point outside that disk |
 
 ## Threads
 
@@ -187,7 +201,7 @@ Some features rely on external programs; if one is not installed, only that feat
 | File (`platform/linux/`) | Contents |
 |---|---|
 | `copy.rs` | Copying a single file, and renaming without overwriting |
-| `trash.rs` | Moving to the Trash |
+| `trash.rs` | Moving to the Trash and listing it |
 | `thumbnail.rs` | Thumbnails and preview images |
 | `dialogs.rs` | Questions, errors and progress, drawn inside mfm |
 | `clipboard.rs` | Clipboard formats and current contents |

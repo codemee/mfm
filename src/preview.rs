@@ -809,7 +809,11 @@ impl Preview {
         ui.weak(info);
         ui.weak(format!(
             "{}　{}",
-            t("修改日期"),
+            if entry.trashed.is_some() {
+                t("刪除日期")
+            } else {
+                t("修改日期")
+            },
             format_time(entry.modified)
         ));
         if entry.is_dir {

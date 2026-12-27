@@ -97,7 +97,7 @@ pub fn drives() -> Vec<PathBuf> {
         .collect()
 }
 
-fn hicon_to_rgba(icon: HICON) -> Option<Rgba> {
+pub(super) fn hicon_to_rgba(icon: HICON) -> Option<Rgba> {
     unsafe {
         let mut ii = ICONINFO::default();
         GetIconInfo(icon, &mut ii).ok()?;

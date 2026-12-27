@@ -10,7 +10,7 @@ use eframe::egui::{
     vec2,
 };
 
-use super::{Action, Icons, background_input, details, item_input, marquee};
+use super::{Action, Icons, background_input, details, item_input, marquee, trash};
 use crate::dnd::Zone;
 use crate::tab::{Tab, View};
 use crate::thumbs::Thumbs;
@@ -95,7 +95,7 @@ pub fn show(
                         ui.scope_id().with(("cell", &entry.path)),
                         Sense::click_and_drag(),
                     );
-                    if entry.is_dir {
+                    if entry.is_dir && !tab.is_trash() {
                         zones.push(Zone::folder(rect.intersect(clip), entry.path.clone()));
                     }
 
@@ -174,7 +174,9 @@ pub fn show(
                     );
                     // 圖示檢視沒有欄位，搜尋結果的位置寫在提示裡
                     let mut hint = entry.name.clone();
-                    if tab.is_search() {
+                    if tab.is_trash() {
+                        hint = format!("{hint}\n{}", trash::location(&entry));
+                    } else if tab.is_search() {
                         let location = tab.location(&entry);
                         if !location.is_empty() {
                             hint = format!("{hint}\n{location}");

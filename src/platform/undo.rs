@@ -55,6 +55,29 @@ pub(super) fn latest(revert: impl FnOnce(Vec<Step>)) {
     }
 }
 
+/// 還在垃圾桶裡、可以復原的項目：在垃圾桶裡的位置對應到原本的位置。
+#[cfg(any(target_os = "macos", test))]
+pub(super) fn trashed() -> std::collections::HashMap<PathBuf, PathBuf> {
+    let history = lock(&HISTORY);
+    let steps = history.iter().flatten();
+    steps
+        .filter_map(|step| match step {
+            Step::Trashed { from, bin } => Some((bin.clone(), from.clone())),
+            _ => None,
+        })
+        .collect()
+}
+
+/// 從垃圾桶還原或清掉之後呼叫：不在垃圾桶裡的項目不必再復原，
+/// 否則 `Ctrl+Z` 會先碰到這些做不了的紀錄。
+pub(super) fn forget_missing() {
+    lock(&HISTORY).retain_mut(|steps| {
+        steps
+            .retain(|s| !matches!(s, Step::Trashed { bin, .. } if bin.symlink_metadata().is_err()));
+        !steps.is_empty()
+    });
+}
+
 /// 只差大小寫的改名：不分大小寫的磁碟上，改名後舊名稱仍然查得到。
 #[cfg(any(windows, test))]
 fn only_case_differs(a: &Path, b: &Path) -> bool {
@@ -108,6 +131,25 @@ mod tests {
 
     fn moved(from: PathBuf, to: PathBuf) -> Step {
         Step::Moved { from, to }
+    }
+
+    #[test]
+    fn forgets_items_no_longer_in_the_trash() {
+        let bin = std::env::temp_dir().join(format!("mfm-forget-{}", std::process::id()));
+        std::fs::write(&bin, "").unwrap();
+        let step = |bin: &Path| Step::Trashed {
+            from: "原處".into(),
+            bin: bin.to_path_buf(),
+        };
+        let gone = bin.with_extension("不見了");
+        record(vec![step(&bin)]);
+        record(vec![step(&gone)]);
+        forget_missing();
+        let known = trashed();
+        assert!(known.contains_key(&bin) && !known.contains_key(&gone));
+        std::fs::remove_file(&bin).unwrap();
+        forget_missing();
+        assert!(!trashed().contains_key(&bin));
     }
 
     #[test]

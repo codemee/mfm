@@ -9,12 +9,15 @@ use crate::dnd::Zone;
 use crate::fs::SortKey;
 use crate::i18n::t;
 use crate::platform::{self, Shortcut, hint, tip};
-use crate::tab::{Tab, View};
+use crate::tab::{Tab, View, display_name};
 use crate::theme::{Icon, icon_button, icon_response, icon_toggle};
 
 /// 輸入的文字轉成路徑：去掉引號，並把 `D:` 補成 `D:\`。
 fn parse(text: &str) -> PathBuf {
     let text = text.trim().trim_matches('"');
+    if text == platform::trash_name() {
+        return platform::trash_path().to_path_buf();
+    }
     if cfg!(windows) && text.len() == 2 && text.ends_with(':') {
         return PathBuf::from(format!("{text}\\"));
     }
@@ -48,7 +51,7 @@ pub fn show(
         if icon_button(
             ui,
             Icon::Up,
-            tab.path.parent().is_some(),
+            tab.path.parent().is_some() && !tab.is_trash(),
             &tip(t("上一層"), Shortcut::Up),
         ) {
             tab.go_up();
@@ -100,7 +103,14 @@ fn view_menu(ui: &mut Ui, tab: &mut Tab, actions: &mut Vec<Action>) {
         ui.separator();
         for (key, label) in [
             (SortKey::Name, "依名稱"),
-            (SortKey::Modified, "依修改日期"),
+            (
+                SortKey::Modified,
+                if tab.is_trash() {
+                    "依刪除日期"
+                } else {
+                    "依修改日期"
+                },
+            ),
             (SortKey::Kind, "依類型"),
             (SortKey::Size, "依大小"),
         ] {
@@ -158,10 +168,12 @@ fn shortcut_list(ui: &mut Ui) {
                 ("重新命名", &[Rename]),
                 ("新增資料夾", &[NewFolder]),
                 ("全選／取消選取", &[SelectAll]),
+                ("跳到檔案", &[]),
             ] {
                 ui.label(t(action));
                 let mut keys: Vec<String> = shortcuts.iter().map(|&s| hint(s)).collect();
                 match shortcuts {
+                    [] if action == "跳到檔案" => keys.push(t("直接打名稱開頭").to_owned()),
                     [] => keys.push(t("雙擊頁籤").to_owned()),
                     [SelectAll] => keys.push("Esc".to_owned()),
                     _ => {}
@@ -254,7 +266,11 @@ fn edit(ui: &mut Ui, tab: &mut Tab, width: f32) {
 }
 
 fn breadcrumbs(ui: &mut Ui, tab: &mut Tab, width: f32, zones: &mut Vec<Zone>) {
-    let mut parts: Vec<PathBuf> = tab.path.ancestors().map(Path::to_path_buf).collect();
+    let mut parts: Vec<PathBuf> = if tab.is_trash() {
+        vec![tab.path.clone()]
+    } else {
+        tab.path.ancestors().map(Path::to_path_buf).collect()
+    };
     parts.reverse();
     let mut target = None;
     let (rect, background) = ui.allocate_exact_size(vec2(width, 24.0), Sense::click());
@@ -273,10 +289,7 @@ fn breadcrumbs(ui: &mut Ui, tab: &mut Tab, width: f32, zones: &mut Vec<Zone>) {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 1.0;
                 for (i, part) in parts.iter().enumerate() {
-                    let name = part
-                        .file_name()
-                        .map(|n| n.to_string_lossy().into_owned())
-                        .unwrap_or_else(|| part.display().to_string());
+                    let name = display_name(part);
                     // 磁碟根目錄的祖先是 "C:\"，名稱去掉尾端分隔符號較清爽
                     let name = name.trim_end_matches('\\');
                     if i > 0 {
@@ -296,8 +309,7 @@ fn breadcrumbs(ui: &mut Ui, tab: &mut Tab, width: f32, zones: &mut Vec<Zone>) {
     if let Some(path) = target {
         tab.navigate(path);
     } else if background.clicked() {
-        tab.path_edit = Some(tab.path.display().to_string());
-        tab.focus_path_edit = true;
+        tab.edit_path();
     }
 }
 
@@ -311,5 +323,6 @@ mod tests {
         if cfg!(windows) {
             assert_eq!(parse("D:"), PathBuf::from("D:\\"));
         }
+        assert!(platform::is_trash(&parse(platform::trash_name())));
     }
 }

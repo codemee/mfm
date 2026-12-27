@@ -48,6 +48,8 @@ src/
    ├─ transfer.rs、fileops.rs、compress.rs
    │                macOS 與 Linux 共用的複製、移動、刪除、改名與壓縮
    ├─ undo.rs       復原紀錄，各平台共用
+   ├─ trash.rs      資源回收筒在介面裡的位置與項目
+   ├─ ds_store.rs   讀取 macOS 垃圾桶記錄的原始位置
    └─ keys.rs       各平台的快捷鍵與提示文字
 assets/             應用程式圖示與產生腳本（`uv run assets/make_icon.py`，
                     macOS 版為 `uv run assets/make_macos_icon.py`）、
@@ -107,6 +109,18 @@ build.rs            Windows 內嵌圖示，macOS 內嵌 Info.plist
 - 停止打字 0.25 秒後才開始。只對名稱符合的項目讀取大小與日期。
 - mfm 的檔案操作結束後以同樣的條件重找：先移除已經不存在的項目，找完才整批換掉，捲動位置不會跑掉。
 - 結果可能來自不同的資料夾：同時選到資料夾和裡面的項目時只處理外層；Windows 的功能表改向桌面資料夾要求並傳入絕對 PIDL，因為一般資料夾的 `IShellFolder::GetUIObjectOf` 只接受自己裡面的項目。
+
+## 資源回收筒
+
+- 用一個不存在的路徑代表（`platform::trash_path`），寫法和系統相同，頁籤的歷史、保存與還原因此不必另外處理。
+- `Entry::path` 是項目在回收筒裡的實際位置，預覽與縮圖照常運作；`Entry::trashed` 記著原本的位置，`modified` 換成刪除的時間。
+- 還原記成「新產生的項目」，復原時就會再丟回回收筒。還原、永久刪除與清空之後，從復原紀錄去掉已經不在回收筒裡的項目。
+
+| 系統 | 列出內容 | 原本的位置 |
+|---|---|---|
+| Windows | Shell 的資源回收筒資料夾 | 同名的 `$I…` 檔案 |
+| macOS | `~/.Trash` 與各磁碟的 `.Trashes/使用者編號`，需要「完整磁碟取用權限」 | 垃圾桶的 `.DS_Store`（`platform/ds_store.rs`）；Finder 還沒寫入時查復原紀錄 |
+| Linux | 家目錄與各掛載點的垃圾桶 | `.trashinfo`；其他磁碟上的紀錄不能指到磁碟外面 |
 
 ## 執行緒
 
@@ -188,7 +202,7 @@ build.rs            Windows 內嵌圖示，macOS 內嵌 Info.plist
 | 檔案（`platform/linux/`） | 內容 |
 |---|---|
 | `copy.rs` | 複製單一檔案，以及不覆蓋的改名 |
-| `trash.rs` | 移到垃圾桶 |
+| `trash.rs` | 移到垃圾桶、列出內容 |
 | `thumbnail.rs` | 縮圖與預覽圖 |
 | `dialogs.rs` | 詢問、錯誤與進度，畫在 mfm 的介面裡 |
 | `clipboard.rs` | 剪貼簿的格式與目前內容 |

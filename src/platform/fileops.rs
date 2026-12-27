@@ -1,4 +1,4 @@
-//! 移到垃圾桶、永久刪除、複製、搬移、重新命名與復原（macOS 與 Linux 共用）。每個操作在自己的執行緒上執行，
+//! 移到垃圾桶、從垃圾桶還原與清空、永久刪除、複製、搬移、重新命名與復原（macOS 與 Linux 共用）。每個操作在自己的執行緒上執行，
 //! 介面（進度、同名衝突、錯誤）由各系統的 `dialogs` 顯示。
 
 use std::collections::HashMap;
@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use super::native::copy::rename_exclusive;
-use super::native::{dialogs, trash, untrashed, with_pool};
+use super::native::{dialogs, trash, trash_items, untrashed, with_pool};
 use super::transfer::{self as engine, Answer, Cancelled, Job, Kind, Progress, display_name};
 use super::undo::{self, Step};
 use crate::i18n::{fill, t};
@@ -244,6 +244,83 @@ pub fn rename(path: PathBuf, name: String, done: Done) {
     spawn(work, done);
 }
 
+/// 把垃圾桶裡的項目放回去；每一項是（在垃圾桶裡的位置, 原本的位置）。
+pub fn restore(items: Vec<(PathBuf, PathBuf)>, done: Done) {
+    let work = move || {
+        let (errors, steps) = with_progress("正在還原", |progress| {
+            let mut job = Job {
+                progress,
+                ask: &mut ask_conflicts(),
+                trash: &trash,
+                errors: Vec::new(),
+                steps: Vec::new(),
+            };
+            restore_items(&mut job, items);
+            (job.errors, job.steps)
+        });
+        undo::forget_missing();
+        undo::record(steps);
+        dialogs::report("有些項目無法還原", &errors);
+    };
+    spawn(work, done);
+}
+
+/// 完成後 `job.steps` 是復原用的步驟：把還原的項目再丟回垃圾桶。
+fn restore_items(job: &mut Job, items: Vec<(PathBuf, PathBuf)>) {
+    // 倒著做的步驟，排反過來才會依照清單的順序
+    let steps = items.into_iter().rev();
+    let steps = steps.map(|(bin, from)| Step::Trashed { from, bin });
+    revert(job, steps.collect());
+    for step in &mut job.steps {
+        if let Step::Moved { to, .. } = step {
+            *step = Step::Created(std::mem::take(to));
+        }
+    }
+}
+
+/// 永久刪除垃圾桶裡的項目；每一項是（在垃圾桶裡的位置, 原本的名稱）。
+pub fn purge(items: Vec<(PathBuf, String)>, done: Done) {
+    let work = move || {
+        let names: Vec<PathBuf> = items.iter().map(|(_, name)| name.into()).collect();
+        if confirm_removal(&names, "這個動作無法復原。") {
+            purge_items(items.into_iter().map(|(bin, _)| bin).collect());
+        }
+    };
+    spawn(work, done);
+}
+
+/// 確認後清空所有磁碟的垃圾桶。
+pub fn empty_trash(done: Done) {
+    let work = || {
+        let items = match trash_items() {
+            Ok(items) => items,
+            Err(error) => {
+                dialogs::message(t("無法清空垃圾桶").to_owned(), error);
+                return;
+            }
+        };
+        let count = [("count", items.len().to_string())];
+        let detail = fill("{count} 個項目會永久刪除，無法復原。", &count);
+        // 只刪確認之前就在裡面的項目，等待回答時才丟進去的留著
+        if !items.is_empty()
+            && dialogs::confirm(t("要清空垃圾桶嗎？").to_owned(), detail, t("清空垃圾桶"))
+        {
+            purge_items(items.into_iter().map(|item| item.bin).collect());
+        }
+    };
+    spawn(work, done);
+}
+
+fn purge_items(bins: Vec<PathBuf>) {
+    remove_all(&bins);
+    for bin in &bins {
+        if bin.symlink_metadata().is_err() {
+            untrashed(bin);
+        }
+    }
+    undo::forget_missing();
+}
+
 /// 復原最近一次檔案操作。
 pub fn undo(done: Done) {
     let work = || {
@@ -452,6 +529,60 @@ mod tests {
             .map(|e| e.unwrap().file_name())
             .collect();
         assert!(names.contains(&"a.txt".into()) && !names.contains(&"A.txt".into()));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// 從垃圾桶還原；再復原一次就回到垃圾桶。
+    #[test]
+    fn restoring_can_be_undone() {
+        let dir = std::env::temp_dir().join(format!("mfm-restore-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let bin = dir.join("bin");
+        std::fs::create_dir_all(bin.join("d")).unwrap();
+        std::fs::write(bin.join("a.2.txt"), "丟掉的").unwrap();
+        std::fs::write(bin.join("d/x.txt"), "x").unwrap();
+        std::fs::create_dir_all(dir.join("work")).unwrap();
+        let file = dir.join("work/a.txt");
+        std::fs::write(&file, "後來的").unwrap();
+        // 原本的資料夾不見了要重新建立
+        let folder = dir.join("work/gone/d");
+        let errors = undo_after(&dir, Answer::Overwrite, |job| {
+            let items = vec![
+                (bin.join("a.2.txt"), file.clone()),
+                (bin.join("d"), folder.clone()),
+            ];
+            restore_items(job, items);
+            assert_eq!(std::fs::read_to_string(&file).unwrap(), "丟掉的");
+            assert_eq!(std::fs::read_to_string(folder.join("x.txt")).unwrap(), "x");
+        });
+        assert_eq!(errors, 0);
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "後來的");
+        assert!(!folder.exists() && bin.join("d 2/x.txt").exists());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// 真正的垃圾桶：列得出來，刪除後連紀錄都不留。
+    #[test]
+    fn lists_and_purges_the_trash() {
+        let base = directories::BaseDirs::new().unwrap();
+        let name = format!(".mfm-purge-{}", std::process::id());
+        let dir = base.home_dir().join(name);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.canonicalize().unwrap().join("mfm 清除測試.txt");
+        std::fs::write(&file, "內容").unwrap();
+        let bin = trash(&file).unwrap();
+        // macOS 可能不允許讀取垃圾桶
+        if let Ok(items) = trash_items() {
+            let item = items.iter().find(|i| i.bin == bin).unwrap();
+            if cfg!(target_os = "linux") {
+                assert_eq!(item.from.as_ref(), Some(&file));
+            }
+        }
+        purge_items(vec![bin.clone()]);
+        assert!(bin.symlink_metadata().is_err());
+        if let Ok(items) = trash_items() {
+            assert!(items.iter().all(|i| i.bin != bin));
+        }
         std::fs::remove_dir_all(dir).unwrap();
     }
 

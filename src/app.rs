@@ -149,11 +149,18 @@ impl TabViewer for Viewer<'_> {
             // 搜尋結果來自各個子資料夾，拖一小段就放開時不能搬到目前資料夾
             self.zones[whole].rect = egui::Rect::NOTHING;
         }
+        if tab.is_trash() && tab.error.is_none() {
+            views::trash::bar(ui, tab, self.actions);
+            ui.separator();
+        }
         if let Some(error) = &tab.error {
             ui.colored_label(
                 ui.visuals().error_fg_color,
                 fill("無法開啟：{error}", &[("error", error.to_string())]),
             );
+            if tab.is_trash() {
+                views::trash::error_help(ui);
+            }
             return;
         }
         let full = ui.available_rect_before_wrap();
@@ -466,6 +473,16 @@ enum Event {
 fn notify(events: &Sender<Event>, ctx: &egui::Context, event: Event) {
     let _ = events.send(event);
     ctx.request_repaint();
+}
+
+/// 還原或刪除資源回收筒裡的項目。
+fn run_trash(command: views::trash::Command, done: Box<dyn FnOnce() + Send>) {
+    use views::trash::Command;
+    match command {
+        Command::Restore(items) => platform::restore(items, done),
+        Command::Purge(items) => platform::purge(items, done),
+        Command::Empty => platform::empty_trash(done),
+    }
 }
 
 pub struct App {
@@ -819,6 +836,10 @@ impl App {
                 continue;
             }
             let done = self.changed(ctx);
+            if platform::is_trash(&drop.folder) {
+                platform::delete(drop.paths, false, done);
+                continue;
+            }
             platform::transfer(drop.paths, drop.folder, drop.effect == Effect::Move, done);
         }
         let sequence = platform::clipboard_sequence();
@@ -851,6 +872,9 @@ impl App {
                 for (_, tab) in tabs {
                     if gone.iter().any(|d| tab.path.starts_with(d)) {
                         tab.navigate(home_dir());
+                    } else if tab.is_trash() {
+                        // 裡面可能有那個磁碟上的項目
+                        tab.mark_changed();
                     }
                 }
             }
@@ -865,6 +889,9 @@ impl App {
         let Some(tab) = self.active_tab() else {
             return;
         };
+        if tab.is_trash() {
+            return;
+        }
         let (id, parent) = (tab.id, tab.path.clone());
         let (events, ctx) = (self.events.0.clone(), ctx.clone());
         std::thread::spawn(move || match platform::create_folder(&parent) {
@@ -880,6 +907,9 @@ impl App {
         let Some(folder) = self.active_tab().map(|t| t.path.clone()) else {
             return;
         };
+        if platform::is_trash(&folder) {
+            return;
+        }
         let Some((paths, cut)) = platform::clipboard_get() else {
             return;
         };
@@ -927,6 +957,14 @@ impl App {
         if selection.is_empty() {
             return;
         }
+        if tab.is_trash() {
+            // 裡面的項目還原之後才能使用，只能刪除
+            if delete {
+                let command = views::trash::purge(tab);
+                run_trash(command, done);
+            }
+            return;
+        }
         if delete {
             platform::delete(selection, permanent, done);
         } else if copy || cut {
@@ -948,6 +986,7 @@ impl App {
         if ctx.egui_wants_keyboard_input() {
             return;
         }
+        let typed = platform::typed(ctx);
         self.file_shortcuts(ctx, paste);
         let shortcut = |shortcut| platform::pressed(ctx, shortcut);
         let pressed = |modifiers, key| ctx.input_mut(|i| i.consume_key(modifiers, key));
@@ -983,6 +1022,10 @@ impl App {
         let Some(tab) = self.active_tab() else {
             return;
         };
+        // 選單開著，或正要重新命名時，打的字不是要找項目
+        if !typed.is_empty() && tab.renaming.is_none() && !egui::Popup::is_any_open(ctx) {
+            tab.type_ahead(&tab.visible(show_hidden), &typed, Instant::now());
+        }
         if shortcut(Shortcut::Back) {
             tab.go_back();
         } else if shortcut(Shortcut::Forward) {
@@ -992,8 +1035,7 @@ impl App {
         } else if shortcut(Shortcut::Refresh) {
             tab.reload(ctx);
         } else if shortcut(Shortcut::EditPath) {
-            tab.path_edit = Some(tab.path.display().to_string());
-            tab.focus_path_edit = true;
+            tab.edit_path();
         } else if shortcut(Shortcut::Details) {
             tab.view = View::Details;
             tab.scroll_to_cursor = true;
@@ -1038,10 +1080,13 @@ impl App {
         } else if tab.view != View::Details && pressed(Modifiers::NONE, Key::ArrowLeft) {
             tab.move_cursor(&tab.visible(show_hidden), -1, false);
         } else if shortcut(Shortcut::Locate) {
-            if let [path] = tab.selection().as_slice() {
+            if let [path] = tab.selection().as_slice()
+                && !tab.is_trash()
+            {
                 tab.locate(path.clone());
             }
-        } else if shortcut(Shortcut::Open)
+        } else if !tab.is_trash()
+            && shortcut(Shortcut::Open)
             && let [path] = tab.selection().as_slice()
         {
             let path = path.clone();
@@ -1482,6 +1527,7 @@ impl eframe::App for App {
                         self.add_tab(leaf, path, None);
                     }
                 }
+                Action::Trash(command) => run_trash(command, self.changed(&ctx)),
                 Action::Menu { tab, background } => self.show_menu(&ctx, tab, background),
                 Action::Rename { tab, path, name } => {
                     let done = self.changed(&ctx);

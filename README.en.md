@@ -156,11 +156,12 @@ On Windows and Linux, mfm can take over opening folders: click `⋯` at the top 
 
 Click `⋯` at the top right and tick "Use mfm for "Show in Finder"". From then on, "Show in Finder" in other programs ("Reveal in Finder" in some) opens the file's folder in mfm and selects the file. Untick it to go back to the program used before.
 
-- Programs that have already used the command need a restart before they switch to mfm. Unticking takes effect at once.
+- Programs that have already used the command need a restart before they switch to mfm. After you untick it, files stop showing in mfm at once, but a program you have not restarted still shows folders in mfm.
 - macOS does not let another program take over opening folders, so folders double-clicked on the desktop or opened directly by other programs still use Finder.
 - To open a folder in mfm, right-click it in Finder and choose Services → Open in mfm, or drag it onto mfm in the Dock. Neither needs the option.
 - Move `mfm.app` to the Applications folder first. The option is not offered when you run the bare `mfm` executable.
 - If you delete mfm, macOS goes back to Finder by itself.
+- This feature has been tested only on macOS 26.
 
 ## Toolbar
 
@@ -237,6 +238,13 @@ Give tabs in different panes the same color, then show just that group.
 | Select several items with a box | Drag from an empty spot |
 | Box-select and keep the current selection | Hold `Ctrl` or `Shift` while dragging |
 | Select all / none | `Ctrl+A` / `Esc` |
+| Jump to a file or folder | Type the start of its name |
+
+When you type to jump to a file:
+
+- Case is ignored, and letters typed in a row are matched together: `re` jumps to `Report.txt`. After a 1-second pause, typing starts over.
+- Press the same letter repeatedly to cycle through the items that start with it.
+- Input methods are off here, so only characters on the keyboard work. To find names in Chinese and similar scripts, use the [instant filter](#instant-filter).
 
 ## Views and sorting
 
@@ -465,6 +473,24 @@ Finder's menu cannot be embedded in other programs, so mfm provides similar entr
 - If something else now has the original name, it is never overwritten silently.
 - Permanent deletion cannot be undone. On Windows, a file you chose to replace cannot be brought back either.
 - Only operations done in mfm can be undone, and only until mfm is closed. Commands that other programs add to the context menu are not included.
+
+### Recycle Bin
+
+"Recycle Bin" at the bottom of the sidebar ("Trash" on macOS and Linux) lists deleted items from all disks, with their original location and the date they were deleted.
+
+| To | Do this |
+|---|---|
+| Restore | Select items and click "Restore" above the list, or use the context menu |
+| Delete permanently | Select items and click "Delete permanently…" or press `Delete` (`⌘⌫` on macOS) |
+| Empty | Click "Empty", or right-click the Recycle Bin in the sidebar |
+| Delete files | Drag them onto the Recycle Bin in the sidebar |
+
+- mfm asks before deleting permanently and before emptying.
+- After restoring, `Ctrl+Z` puts the items back in the Recycle Bin.
+- An item with the same name at the original location is never overwritten silently: Windows lists the items that could not be restored; macOS and Linux ask.
+- Files can be previewed, but must be restored before you can open them.
+- **macOS**: programs cannot read the Trash by default. Before first use, add mfm in System Settings → Privacy & Security → Full Disk Access, then open mfm again.
+- **macOS**: items whose original location was not recorded are shown as "Unknown" and are restored to the desktop.
 
 ### Drag and drop
 
