@@ -489,6 +489,7 @@ Finder's menu cannot be embedded in other programs, so mfm provides similar entr
 - After restoring, `Ctrl+Z` puts the items back in the Recycle Bin.
 - An item with the same name at the original location is never overwritten silently: Windows lists the items that could not be restored; macOS and Linux ask.
 - Files can be previewed, but must be restored before you can open them.
+- **Windows**: changes in the Recycle Bin of an external drive do not show up by themselves. Press `F5`.
 - **macOS**: programs cannot read the Trash by default. Before first use, add mfm in System Settings → Privacy & Security → Full Disk Access, then open mfm again.
 - **macOS**: items whose original location was not recorded are shown as "Unknown" and are restored to the desktop.
 
