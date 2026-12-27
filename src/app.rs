@@ -890,6 +890,7 @@ impl App {
         if ctx.egui_wants_keyboard_input() {
             return;
         }
+        let typed = platform::typed(ctx);
         self.file_shortcuts(ctx, paste);
         let shortcut = |shortcut| platform::pressed(ctx, shortcut);
         let pressed = |modifiers, key| ctx.input_mut(|i| i.consume_key(modifiers, key));
@@ -925,6 +926,10 @@ impl App {
         let Some(tab) = self.active_tab() else {
             return;
         };
+        // 選單開著，或正要重新命名時，打的字不是要找項目
+        if !typed.is_empty() && tab.renaming.is_none() && !egui::Popup::is_any_open(ctx) {
+            tab.type_ahead(&tab.visible(show_hidden), &typed, Instant::now());
+        }
         if shortcut(Shortcut::Back) {
             tab.go_back();
         } else if shortcut(Shortcut::Forward) {

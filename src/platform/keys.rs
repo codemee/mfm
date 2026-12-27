@@ -165,6 +165,31 @@ pub fn pressed(ctx: &egui::Context, shortcut: Shortcut) -> bool {
     })
 }
 
+/// 這一幀在清單上打的字；快捷鍵附帶的字不算。
+///
+/// 要在 [`pressed`] 之前呼叫：它會取走按鍵事件，就分不出文字是哪一組按鍵打的。
+pub fn typed(ctx: &egui::Context) -> String {
+    ctx.input(|input| {
+        // 文字緊接在它的按鍵後面。不能只看 `input.modifiers`：
+        // 快速按放 `Alt+P` 時，這一幀結束前 Alt 已經放開
+        let mut held = input.modifiers;
+        let mut typed = String::new();
+        for event in &input.events {
+            match event {
+                egui::Event::ModifiersChanged(modifiers)
+                | egui::Event::Key {
+                    modifiers,
+                    pressed: true,
+                    ..
+                } => held = *modifiers,
+                egui::Event::Text(text) if !held.alt && !held.command => typed += text,
+                _ => {}
+            }
+        }
+        typed
+    })
+}
+
 /// 開在新頁籤等操作要按住的鍵，接在「點擊」前面。
 pub const COMMAND_PREFIX: &str = if cfg!(target_os = "macos") {
     "⌘"
@@ -281,6 +306,29 @@ mod tests {
         assert!(press(command, Key::Z, Shortcut::Undo));
         assert!(!press(command | Modifiers::SHIFT, Key::Z, Shortcut::Undo));
         assert!(!press(NONE, Key::Z, Shortcut::Undo));
+    }
+
+    #[test]
+    fn shortcuts_are_not_typing() {
+        let text = |modifiers| {
+            let ctx = egui::Context::default();
+            let input = egui::RawInput {
+                events: vec![
+                    egui::Event::ModifiersChanged(modifiers),
+                    egui::Event::Text("p".into()),
+                    // 同一幀裡就放開了
+                    egui::Event::ModifiersChanged(NONE),
+                ],
+                ..Default::default()
+            };
+            let mut text = String::new();
+            let mut output = ctx.run_ui(input, |ui| text = typed(ui.ctx()));
+            output.textures_delta.clear();
+            text
+        };
+        assert_eq!(text(NONE), "p");
+        assert_eq!(text(Modifiers::SHIFT), "p");
+        assert_eq!(text(ALT), "");
     }
 
     #[test]
