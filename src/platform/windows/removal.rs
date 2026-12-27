@@ -397,10 +397,7 @@ mod tests {
         assert!(!root.exists());
 
         let _ = unsafe { DestroyWindow(window) };
-        diskpart(
-            &dir,
-            &format!("select vdisk file=\"{}\"\ndetach vdisk\n", disk.display()),
-        );
+        // 移除時系統已經一併卸離虛擬硬碟
         std::fs::remove_dir_all(dir).unwrap();
     }
 }
