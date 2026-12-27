@@ -10,17 +10,19 @@ use windows::Win32::Devices::DeviceAndDriverInstallation::{
     SP_DEVICE_INTERFACE_DETAIL_DATA_W, SP_DEVINFO_DATA, SetupDiDestroyDeviceInfoList,
     SetupDiEnumDeviceInterfaces, SetupDiGetClassDevsW, SetupDiGetDeviceInterfaceDetailW,
 };
-use windows::Win32::Foundation::{GENERIC_READ, GENERIC_WRITE, HANDLE};
+use windows::Win32::Foundation::{
+    ERROR_NO_MEDIA_IN_DRIVE, ERROR_NOT_READY, GENERIC_READ, GENERIC_WRITE, HANDLE,
+};
 use windows::Win32::Storage::FileSystem::{
-    BusTypeUsb, CreateFileW, FILE_FLAGS_AND_ATTRIBUTES, FILE_SHARE_READ, FILE_SHARE_WRITE,
-    GetDiskFreeSpaceExW, GetDriveTypeW, OPEN_EXISTING,
+    BusTypeUsb, CreateFileW, FILE_FLAGS_AND_ATTRIBUTES, FILE_READ_ATTRIBUTES, FILE_SHARE_READ,
+    FILE_SHARE_WRITE, GetDiskFreeSpaceExW, GetDriveTypeW, OPEN_EXISTING,
 };
 use windows::Win32::System::IO::DeviceIoControl;
 use windows::Win32::System::Ioctl::{
-    FSCTL_DISMOUNT_VOLUME, FSCTL_LOCK_VOLUME, GUID_DEVINTERFACE_DISK, IOCTL_STORAGE_EJECT_MEDIA,
-    IOCTL_STORAGE_GET_DEVICE_NUMBER, IOCTL_STORAGE_QUERY_PROPERTY, PropertyStandardQuery,
-    STORAGE_DEVICE_DESCRIPTOR, STORAGE_DEVICE_NUMBER, STORAGE_PROPERTY_QUERY,
-    StorageDeviceProperty,
+    FSCTL_DISMOUNT_VOLUME, FSCTL_LOCK_VOLUME, GUID_DEVINTERFACE_DISK, IOCTL_STORAGE_CHECK_VERIFY2,
+    IOCTL_STORAGE_EJECT_MEDIA, IOCTL_STORAGE_GET_DEVICE_NUMBER, IOCTL_STORAGE_QUERY_PROPERTY,
+    PropertyStandardQuery, STORAGE_DEVICE_DESCRIPTOR, STORAGE_DEVICE_NUMBER,
+    STORAGE_PROPERTY_QUERY, StorageDeviceProperty,
 };
 use windows::Win32::System::WindowsProgramming::{DRIVE_FIXED, DRIVE_REMOVABLE};
 use windows::core::{Owned, PCWSTR, Result};
@@ -130,6 +132,18 @@ pub fn can_eject(drive: &Path) -> bool {
         DRIVE_FIXED => is_usb(letter),
         _ => false,
     })
+}
+
+/// 沒有媒體的抽取式磁碟：空的讀卡機插槽，或是媒體已經退出、裝置還接著。
+pub(super) fn is_empty(letter: char) -> bool {
+    if drive_type(letter) != DRIVE_REMOVABLE {
+        return false;
+    }
+    // 其他錯誤（例如正在換媒體）不算，仍然列出
+    let empty = [ERROR_NOT_READY, ERROR_NO_MEDIA_IN_DRIVE].map(|e| e.to_hresult());
+    open_volume(letter, FILE_READ_ATTRIBUTES.0)
+        .and_then(|volume| control(*volume, IOCTL_STORAGE_CHECK_VERIFY2))
+        .is_err_and(|e| empty.contains(&e.code()))
 }
 
 fn device_number(device: HANDLE) -> Option<(u32, u32)> {
@@ -343,5 +357,7 @@ mod tests {
         let disk = find_disk(letter).unwrap();
         assert!(usb_device(disk).is_some());
         assert!(!is_usb(letter));
+        assert!(!is_empty(letter));
+        assert!(super::super::drives().contains(&system_drive()));
     }
 }

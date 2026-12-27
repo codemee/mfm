@@ -304,7 +304,7 @@ When you eject a USB drive:
 - It is safe to unplug once the drive disappears from the sidebar. Tabs showing the drive go to your home folder.
 - All partitions on the same USB drive are ejected together.
 - If a program is still using the drive, it is not ejected and a message is shown.
-- Memory cards can be ejected too, and so can disk images (`.dmg`) on macOS.
+- Memory cards can be ejected too, and so can disk images (`.dmg`) on macOS. On Windows, empty card reader slots are not listed in the sidebar.
 - Linux needs UDisks2, which most desktops include. Without it there is no eject button.
 
 The status bar also shows the free space on the current folder's drive, on the right. Narrow panes leave it out.
